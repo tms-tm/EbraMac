@@ -224,7 +224,7 @@ public class SystemVerificationTest {
             PendingReturn[] list = fm.loadPending(n, day);
             check(n[0] == 3 && list[0].getVisitNo().equals("V-001") && list[2].getVisitNo().equals("V-004"), "three visits left, oldest first");
             check(fm.findPending("v-003", day) != null && fm.findPending("V-999", day) == null, "find by number");
-            check(fm.consumePendingGroup("V-003", 0, day), "consume the only group");
+            check(fm.consumePendingGroup("V-003", 0, 0, day), "consume the only group");
             check(fm.findPending("V-003", day) == null, "a visit with nothing left is deleted");
             check(!new File(dir, "pending.txt.tmp").exists(), "no temp file may be left behind");
 
@@ -248,6 +248,62 @@ public class SystemVerificationTest {
             // a visit that fails validation is not saved and uses no number
             try { fm2.addPending(new PendingReturn("en", 0), day); check(false, "empty visit must be refused"); }
             catch (ValidationException e) { check("validation".equals(e.getCode()), "code must be validation"); }
+
+            // loose needles: an attached-needle group records none, so they stay for the next group
+            File pf = new File(dir, "pending.txt");
+            try (PrintWriter pw = new PrintWriter(new FileWriter(pf))) {
+                pw.println("COUNTER|" + day + "|2");
+                pw.println("V-001|" + day + "|en|3|1|YES|1|PARTIAL|" + future + "|OTHER");
+                pw.println("V-001|" + day + "|en|3|2|NO|2|PARTIAL|" + future + "|OTHER");
+                pw.println("V-002|" + day + "|en|2|1|YES|1|PARTIAL|" + future + "|OTHER");
+            }
+            FileManager fm3 = new FileManager(dir.getAbsolutePath());
+            check(fm3.consumePendingGroup("V-001", 0, 0, day), "consume attached group");
+            check(fm3.findPending("V-001", day).getLooseNeedles() == 3, "loose needles kept after an attached-needle group");
+            check(fm3.consumePendingGroup("V-001", 0, 3, day) && fm3.findPending("V-001", day) == null, "needles recorded on the next group");
+            check(fm3.consumePendingGroup("V-002", 0, 0, day), "consume the only attached group");
+            PendingReturn left = fm3.findPending("V-002", day);
+            check(left != null && left.isNeedleOnly() && left.getLooseNeedles() == 2, "leftover loose needles stay as a needle-only visit");
+            check(fm3.consumePendingGroup("V-002", 0, 2, day) && fm3.findPending("V-002", day) == null, "needle-only visit deleted once saved");
+
+            // a lost counter line must not reissue a waiting visit's number
+            try (PrintWriter pw = new PrintWriter(new FileWriter(pf))) {
+                pw.println("V-005|" + day + "|en|0|1|NO|2|PARTIAL|" + future + "|OTHER");
+            }
+            check(new FileManager(dir.getAbsolutePath()).addPending(sampleVisit(future), day).equals("V-006"), "number after a lost counter is V-006");
+            try (PrintWriter pw = new PrintWriter(new FileWriter(pf))) {
+                pw.println("COUNTER|" + day + "|x");
+                pw.println("V-009|" + day + "|en|0|1|NO|2|PARTIAL|" + future + "|OTHER");
+            }
+            check(new FileManager(dir.getAbsolutePath()).addPending(sampleVisit(future), day).equals("V-010"), "number after a bad counter is V-010");
+
+            // well-formed but invalid values are skipped, never loaded
+            try (PrintWriter pw = new PrintWriter(new FileWriter(pf))) {
+                pw.println("COUNTER|" + day + "|6");
+                pw.println("V-001|" + day + "|en|0|1|NO|2|PARTIAL|" + future + "|OTHER");
+                pw.println("V-002|" + day + "|en|0|1|NO|0|PARTIAL|" + future + "|OTHER");
+                pw.println("V-003|" + day + "|en|-1|1|NO|2|PARTIAL|" + future + "|OTHER");
+                pw.println("V-004|" + day + "|en|0|1|MAYBE|2|PARTIAL|" + future + "|OTHER");
+                pw.println("V-005|" + day + "|xx|0|1|NO|2|PARTIAL|" + future + "|OTHER");
+            }
+            check(new FileManager(dir.getAbsolutePath()).loadPending(n, day).length == 1 && n[0] == 1, "invalid values must be skipped");
+            // a line whose date is not a real date is skipped (backed up), not purged as an earlier day
+            new File(dir, "pending.txt.bak").delete();
+            try (PrintWriter pw = new PrintWriter(new FileWriter(pf))) {
+                pw.println("COUNTER|" + day + "|1");
+                pw.println("V-001|2026-13-45|en|0|1|NO|2|PARTIAL|" + future + "|OTHER");
+            }
+            check(new FileManager(dir.getAbsolutePath()).loadPending(n, day).length == 0, "bad-date visit not loaded");
+            check(new File(dir, "pending.txt.bak").exists(), "a bad date counts as a skipped line");
+
+            // a file that exists but cannot be read is never overwritten (a directory stands in for it)
+            check(pf.delete() && pf.mkdir(), "set up unreadable pending.txt");
+            FileManager fm4 = new FileManager(dir.getAbsolutePath());
+            try { fm4.addPending(sampleVisit(future), day); check(false, "add must be refused when the file cannot be read"); }
+            catch (ValidationException e) { check("server".equals(e.getCode()), "code must be server, was " + e.getCode()); }
+            check(!fm4.removePending("V-001", day) && !fm4.consumePendingGroup("V-001", 0, 0, day), "writers refuse after a failed read");
+            check(pf.isDirectory(), "unreadable file left untouched");
+            pf.delete();
             for (File f : dir.listFiles()) f.delete();
             dir.delete();
             System.out.println("  --> [PASS] Numbers, limit, day change, backup of bad lines and atomic save all hold.");
@@ -260,21 +316,29 @@ public class SystemVerificationTest {
         // SCENARIO 9: CHAT GUARDRAIL HELPERS (advice detection and number masking)
         System.out.println("\n[TEST SCENARIO 9] Advice words and long-number masking (en/bm/zh/ta)...");
         try {
-            assert ClinicalValidator.containsAdvice("Patutkah anda berhenti menggunakan pen?") : "bm advice word missed";
-            assert ClinicalValidator.containsAdvice("您应该增加剂量吗？") : "zh advice word missed";
-            assert ClinicalValidator.containsAdvice("இன்சுலினை நிறுத்த வேண்டுமா?") : "ta advice word missed";
-            assert !ClinicalValidator.containsAdvice("Adakah pen ini disimpan di dalam peti sejuk?") : "plain bm question flagged";
-            assert ClinicalValidator.asksForAdvice("Should I stop my insulin?") : "en advice question missed";
-            assert ClinicalValidator.asksForAdvice("Saya patut berhenti insulin ke?") : "bm advice question missed";
-            assert ClinicalValidator.asksForAdvice("我可以把剂量减半吗？") : "zh advice question missed";
-            assert ClinicalValidator.asksForAdvice("நான் இன்சுலினை நிறுத்தலாமா?") : "ta advice question missed";
-            assert !ClinicalValidator.asksForAdvice("Can I return my insulin pens here?") : "harmless question flagged";
-            assert !ClinicalValidator.asksForAdvice("I have 3 expired pens") : "normal message flagged";
-            assert !ClinicalValidator.asksForAdvice("我有三支过期的笔") : "zh number word wrongly flagged";
-            assert !ClinicalValidator.asksForAdvice("My dose was changed so I do not need these pens") : "valid return reason flagged";
+            check(ClinicalValidator.containsAdvice("Patutkah anda berhenti menggunakan pen?"), "bm advice word missed");
+            check(ClinicalValidator.containsAdvice("您应该增加剂量吗？"), "zh advice word missed");
+            check(ClinicalValidator.containsAdvice("இன்சுலினை நிறுத்த வேண்டுமா?"), "ta advice word missed");
+            check(!ClinicalValidator.containsAdvice("Adakah pen ini disimpan di dalam peti sejuk?"), "plain bm question flagged");
+            check(ClinicalValidator.asksForAdvice("Should I stop my insulin?"), "en advice question missed");
+            check(ClinicalValidator.asksForAdvice("Saya patut berhenti insulin ke?"), "bm advice question missed");
+            check(ClinicalValidator.asksForAdvice("我可以把剂量减半吗？"), "zh advice question missed");
+            check(ClinicalValidator.asksForAdvice("நான் இன்சுலினை நிறுத்தலாமா?"), "ta advice question missed");
+            check(ClinicalValidator.asksForAdvice("How much insulin should I take"), "dose question missed");
+            check(!ClinicalValidator.asksForAdvice("Can I return my insulin pens here?"), "harmless question flagged");
+            check(!ClinicalValidator.asksForAdvice("I have 3 expired pens"), "normal message flagged");
+            check(!ClinicalValidator.asksForAdvice("我有三支过期的笔"), "zh number word wrongly flagged");
+            check(!ClinicalValidator.asksForAdvice("My dose was changed so I do not need these pens"), "valid return reason flagged");
             String m = ClinicalValidator.maskLongNumbers("my IC 800101-14-5678 phone 012-345 6789 and 3 pens, 2 expired");
-            assert !m.contains("800101") && !m.contains("6789") && !m.contains("345") : "long numbers not masked: " + m;
-            assert m.contains("3 pens") && m.contains("2 expired") : "short numbers must stay: " + m;
+            check(!m.contains("800101") && !m.contains("6789") && !m.contains("345"), "long numbers not masked: " + m);
+            check(m.contains("3 pens") && m.contains("2 expired"), "short numbers must stay: " + m);
+            m = ClinicalValidator.maskLongNumbers("IC 900101 14 5678 end");
+            check(!m.contains("900101") && !m.contains("5678"), "spaced IC not masked: " + m);
+            m = ClinicalValidator.maskLongNumbers("IC 800101.14.5678 phone 012.345.6789 end");
+            check(!m.contains("800101") && !m.contains("5678") && !m.contains("345") && !m.contains("6789"), "dotted numbers not masked: " + m);
+            m = ClinicalValidator.maskLongNumbers("phone ０１２３４５６７８ end");
+            check(!m.contains("０") && !m.contains("８"), "full-width digits not masked: " + m);
+            check(ClinicalValidator.maskLongNumbers("I have 3 pens, 2 expired").equals("I have 3 pens, 2 expired"), "short numbers must stay");
             System.out.println("  --> [PASS] Advice detection works in 4 languages; IC and phone numbers masked, pen counts kept.");
             passed++;
         } catch (Throwable t) {

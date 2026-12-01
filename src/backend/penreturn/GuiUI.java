@@ -630,8 +630,12 @@ public class GuiUI {
             ReturnRecord rec = app.processReturnIntake(slip, LocalDate.now().toString(), staff, reason, cond, exp,
                     pens, attached ? pens : needles, attached, ClinicalValidator.maskSensitiveNumbers(incidentNote),
                     counselled, aiUsed, sharps, body);
-            if (from != null) app.getFileManager().consumePendingGroup(from.getVisitNo(), 0, today());
-            toast("Saved. Slip " + rec.getSlipId());
+            // loose needles are recorded only on a return without an attached needle (spec 5.2)
+            if (from != null && !app.getFileManager().consumePendingGroup(from.getVisitNo(), 0, attached ? 0 : needles, today())) {
+                fail("Saved slip " + rec.getSlipId() + ", but could not update pending visit " + from.getVisitNo() + ". Check it before saving again.");
+            } else {
+                toast("Saved. Slip " + rec.getSlipId());
+            }
             show(from != null ? "pending" : "newreturn");
         } catch (Exception ex) {
             fail("Could not save: " + ex.getMessage());

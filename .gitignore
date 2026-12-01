@@ -13,5 +13,9 @@ nbproject/private/
 # Generated report files
 reports/
 
+# Old check-in data held names and IC numbers; stays ignored until every clone has deleted it (plan S19)
+data/patient_checkins.txt
+.superdesign/tmp/
+
 # Only one running copy: this lock file is never committed
 data/app.lock

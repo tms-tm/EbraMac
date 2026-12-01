@@ -956,6 +956,7 @@ public class FileManager {
         PendingReturn[] visits = new PendingReturn[MAX_PENDING + 1];
         int count = 0;
         boolean changed = false;   // old visits dropped or counter reset: the file should be rewritten
+        boolean readFailed = false; // the file exists but could not be read: never overwrite it
     }
 
     /** Reads the file for today. Bad lines are skipped, counted and warned about; the file is backed up once first. */
@@ -985,6 +986,7 @@ public class FileManager {
             }
         } catch (IOException e) {
             addWarning("Could not read pending.txt: " + e.getMessage());
+            pf.readFailed = true;
             return pf;
         }
         // group the lines by visit number (same visit lines sit together, but do not rely on it)
@@ -1001,6 +1003,10 @@ public class FileManager {
                 if (fj.length > 0 && fj[0].equals(no) && m < mine.length) { mine[m++] = lines[j]; used[j] = true; }
             }
             PendingReturn p = PendingReturn.fromLines(mine, m);
+            if (p != null) {
+                try { p.validate(java.time.LocalDate.parse(p.getDate())); }
+                catch (java.time.format.DateTimeParseException | ValidationException e) { p = null; }
+            }
             if (p == null) { skipped += m; continue; }
             if (!today.equals(p.getDate())) { pf.changed = true; continue; } // earlier day: deleted
             if (pf.count < pf.visits.length) pf.visits[pf.count++] = p;
@@ -1008,6 +1014,14 @@ public class FileManager {
         if (!today.equals(counterDate)) {
             if (pf.lastNumber != 0) pf.changed = true;
             pf.lastNumber = 0; // new day: numbers restart
+        }
+        // a lost or bad counter line must never let a waiting visit's number be given out again
+        for (int i = 0; i < pf.count; i++) {
+            String no = pf.visits[i].getVisitNo();
+            try {
+                int num = no.startsWith("V-") ? Integer.parseInt(no.substring(2)) : 0;
+                if (num > pf.lastNumber) { pf.lastNumber = num; pf.changed = true; }
+            } catch (NumberFormatException e) { /* not a V-number: nothing to protect */ }
         }
         if (skipped > 0) {
             addWarning("pending.txt: skipped " + skipped + " line(s) that cannot be read (a backup is kept as pending.txt.bak).");
@@ -1022,6 +1036,7 @@ public class FileManager {
     }
 
     private boolean writePending(PendingFile pf, String today) {
+        if (pf.readFailed) return false; // writing now would wipe the visits we could not read
         String[] lines = new String[1 + pf.count * PendingReturn.MAX_GROUPS];
         int n = 0;
         lines[n++] = "COUNTER|" + today + "|" + pf.lastNumber;
@@ -1087,6 +1102,7 @@ public class FileManager {
         changed.validate(java.time.LocalDate.parse(today));
         synchronized (PENDING_LOCK) {
             PendingFile pf = readPending(today);
+            if (pf.readFailed) throw new ValidationException("server", "Could not save. Nothing was changed.");
             int at = -1;
             for (int i = 0; i < pf.count; i++) if (pf.visits[i].getVisitNo().equalsIgnoreCase(changed.getVisitNo())) at = i;
             if (at < 0) throw new ValidationException("No pending visit found.");
@@ -1096,10 +1112,12 @@ public class FileManager {
     }
 
     /**
-     * Takes one group out of a visit once its return has been saved (the loose needles go with the first
-     * group). The visit is deleted when nothing is left. False if the visit or group is not found.
+     * Takes one group out of a visit once its return has been saved, and subtracts the loose needles that
+     * were recorded on that return (0 when the group had a needle attached: they wait for the next group).
+     * A needle-only visit, or one with nothing left, is deleted; loose needles left after the last group
+     * keep the visit as a needle-only visit. False if the visit or group is not found or the save fails.
      */
-    public boolean consumePendingGroup(String visitNo, int groupIndex, String today) {
+    public boolean consumePendingGroup(String visitNo, int groupIndex, int needlesRecorded, String today) {
         synchronized (PENDING_LOCK) {
             PendingFile pf = readPending(today);
             int at = -1;
@@ -1107,9 +1125,10 @@ public class FileManager {
             if (at < 0) return false;
             PendingReturn p = pf.visits[at];
             if (groupIndex < 0 || (groupIndex >= p.getGroupCount() && !p.isNeedleOnly())) return false;
+            boolean wasNeedleOnly = p.isNeedleOnly();
             p.removeGroup(groupIndex);
-            p.setLooseNeedles(0);
-            if (p.getGroupCount() == 0) {
+            p.setLooseNeedles(Math.max(0, p.getLooseNeedles() - needlesRecorded));
+            if (wasNeedleOnly || (p.getGroupCount() == 0 && p.getLooseNeedles() == 0)) {
                 for (int i = at; i < pf.count - 1; i++) pf.visits[i] = pf.visits[i + 1];
                 pf.visits[--pf.count] = null;
             }
