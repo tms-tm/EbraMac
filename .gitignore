@@ -1,0 +1,15 @@
+# Sensitive local configuration
+config.txt
+
+# Compiled class files & build artifacts
+bin/
+build/
+dist/
+*.class
+
+# NetBeans specific artifacts
+nbproject/private/
+
+# Patient check-ins hold names and IC numbers: never commit them
+data/patient_checkins.txt
+reports/
