@@ -172,9 +172,9 @@ public class GuiUI {
 
         if (isAdmin()) show("overview");
         else if (isManager()) show("containers");
-        else show("checkins");
+        else show("pending");
 
-        refreshTimer = new Timer(5000, e -> pollCheckIns());
+        refreshTimer = new Timer(5000, e -> pollPending());
         refreshTimer.start();
     }
 
@@ -191,12 +191,12 @@ public class GuiUI {
 
     private String[][] navItems() {
         if (isPharmacist()) return new String[][]{
-                {"checkins", "Patient check-ins"}, {"newreturn", "New return"}, {"containers", "Containers"},
-                {"returns", "Returns"}, {"counsel", "Counselling"}, {"guide", "Patient guide"}, {"followups", "Follow-up questions"}};
+                {"pending", "Pending visits"}, {"newreturn", "New return"}, {"containers", "Containers"},
+                {"returns", "Returns"}, {"counsel", "Counselling"}, {"guide", "Patient guide"}};
         if (isManager()) return new String[][]{
-                {"containers", "Containers"}, {"reports", "Reports"}, {"returns", "Returns"}, {"checkins", "Patient check-ins"}};
+                {"containers", "Containers"}, {"reports", "Reports"}, {"returns", "Returns"}, {"pending", "Pending visits"}};
         return new String[][]{
-                {"overview", "Overview"}, {"checkins", "Patient check-ins"}, {"followups", "Follow-up questions"},
+                {"overview", "Overview"}, {"pending", "Pending visits"},
                 {"ailog", "AI log"}, {"system", "Data & settings"}};
     }
 
@@ -208,7 +208,7 @@ public class GuiUI {
             final String key = items[i][0];
             String label = items[i][1];
             boolean active = key.equals(currentPage);
-            JButton b = Ui.navButton(label, active, "checkins".equals(key) && waiting > 0 ? String.valueOf(waiting) : null);
+            JButton b = Ui.navButton(label, active, "pending".equals(key) && waiting > 0 ? String.valueOf(waiting) : null);
             b.addActionListener(e -> show(key));
             Ui.add(nav, b);
         }
@@ -218,17 +218,16 @@ public class GuiUI {
 
     private void show(String page) { show(page, null); }
 
-    private void show(String page, PatientCheckIn fromCheckIn) {
+    private void show(String page, PendingReturn fromPending) {
         currentPage = page;
         JComponent body;
         switch (page) {
-            case "checkins": body = checkInsPage(); break;
-            case "newreturn": body = newReturnPage(fromCheckIn); break;
+            case "pending": body = pendingPage(); break;
+            case "newreturn": body = newReturnPage(fromPending); break;
             case "containers": body = containersPage(); break;
             case "returns": body = returnsPage(); break;
             case "counsel": body = counsellingPage(); break;
             case "guide": body = guidePage(); break;
-            case "followups": body = followUpsPage(); break;
             case "reports": body = reportsPage(); break;
             case "overview": body = overviewPage(); break;
             case "ailog": body = aiLogPage(); break;
@@ -277,224 +276,106 @@ public class GuiUI {
     }
 
     // =====================================================================
-    // PATIENT CHECK-INS (from the patient web app)
+    // PENDING VISITS (entered by the patient on the pharmacy screen)
     // =====================================================================
 
-    private PatientCheckIn[] loadCheckIns(int[] n) { return app.getFileManager().loadCheckIns(n); }
+    private static String today() { return LocalDate.now().toString(); }
 
     private int countWaiting() {
         int[] n = new int[1];
-        PatientCheckIn[] all = loadCheckIns(n);
-        int w = 0;
-        for (int i = 0; i < n[0]; i++) if (all[i].isWaiting()) w++;
-        return w;
+        app.getFileManager().loadPending(n, today());
+        return n[0];
     }
 
-    private void pollCheckIns() {
+    private void pollPending() {
         if (staff == null) return;
         int w = countWaiting();
         if (w != lastWaitingCount) {
             boolean grew = lastWaitingCount >= 0 && w > lastWaitingCount;
             lastWaitingCount = w;
-            if ("checkins".equals(currentPage)) show("checkins");
+            if ("pending".equals(currentPage)) show("pending");
             else buildNav();
             if (grew) Toolkit.getDefaultToolkit().beep();
         }
     }
 
-    private boolean showAllCheckIns = false;
-    /** Search text and focus survive the page rebuild that the 5-second poll triggers. */
-    private String checkInQuery = "";
-    private JTextField checkInSearch;
-    /** The patient being looked at: the poll rebuild must not switch the detail card to a newer arrival. */
-    private String selectedCheckInId;
+    private static final String[] PENDING_COLS = {"No.", "Language", "Groups", "Pens", "Loose needles"};
 
-    private static final String[] CHECKIN_COLS = {"No.", "Time", "Name", "Reason", "Pens", "Needles off", "Status"};
-    /** Wrap width for HTML text in the 330px detail card, in Swing HTML "px" (drawn about 1.3x wider on screen). */
-    private static final int DETAIL_TEXT = 200;
-
-    private JComponent checkInsPage() {
+    private JComponent pendingPage() {
         int[] n = new int[1];
-        PatientCheckIn[] all = loadCheckIns(n);
-        int shown = 0;
-        for (int i = 0; i < n[0]; i++) if (showAllCheckIns || all[i].isWaiting()) shown++;
-        final PatientCheckIn[] rows = new PatientCheckIn[shown];
-        int k = 0;
-        for (int i = n[0] - 1; i >= 0; i--) if (showAllCheckIns || all[i].isWaiting()) rows[k++] = all[i];
-        lastWaitingCount = countWaiting();
+        final PendingReturn[] rows = app.getFileManager().loadPending(n, today());
+        lastWaitingCount = rows.length;
 
         Object[][] data = new Object[rows.length][];
         for (int i = 0; i < rows.length; i++) {
-            PatientCheckIn c = rows[i];
-            String t = c.getTimestamp();
-            data[i] = new Object[]{c.getCheckInId().substring(c.getCheckInId().length() - 3),
-                    checkInTime(t), c.getName(), reasonLabel(c.getReason()), c.getPenCount(),
-                    Ui.cap(c.getNeedlesRemoved()), c.getStatus()};
+            PendingReturn p = rows[i];
+            int pens = 0;
+            for (int g = 0; g < p.getGroupCount(); g++) pens += p.getGroup(g).penCount;
+            data[i] = new Object[]{p.getVisitNo(), langLabel(p.getLanguage()),
+                    p.isNeedleOnly() ? "Needles only" : String.valueOf(p.getGroupCount()), pens, p.getLooseNeedles()};
         }
-        final JTable table = new JTable(new DefaultTableModel(data, CHECKIN_COLS) {
+        final JTable table = new JTable(new DefaultTableModel(data, PENDING_COLS) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
-        }) {
-            // Too narrow for every column's minimum: scroll sideways instead of clipping Needles off and Status.
-            private int need() {
-                int need = 0;
-                for (int i = 0; i < getColumnCount(); i++) need += getColumnModel().getColumn(i).getMinWidth();
-                return need;
-            }
-            @Override public boolean getScrollableTracksViewportWidth() {
-                return getParent() == null || getParent().getWidth() >= need();
-            }
-            // When scrolling, scroll only by the shortfall (columns at their minimum), not back to the full preferred width.
-            @Override public Dimension getPreferredSize() {
-                Dimension d = super.getPreferredSize();
-                if (getParent() != null && getParent().getWidth() < need()) d.width = need();
-                return d;
-            }
-        };
+        });
         Ui.styleTable(table);
-        table.setRowHeight(56); // two lines of a wrapped name (the CJK/Tamil fallback font has tall lines)
-        // Fixed columns keep their width; Name and Reason absorb the squeeze (full text in the tooltip and detail card).
-        int[] widths = {50, 98, 200, 110, 60, 104, 112};
-        int[] mins = {44, 70, 90, 70, 58, 100, 96};
-        for (int i = 0; i < CHECKIN_COLS.length; i++) {
-            table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
-            table.getColumnModel().getColumn(i).setMinWidth(mins[i]);
-            // only Name (2) and Reason (3) stretch or shrink; the short columns stay put so names are not cut first
-            if (i != 2 && i != 3) { // fixed width: never stretched or squeezed
-                table.getColumnModel().getColumn(i).setMinWidth(widths[i]);
-                table.getColumnModel().getColumn(i).setMaxWidth(widths[i]);
-            }
-        }
-        // Done and cancelled rows step back to muted text; waiting rows stay in ink.
-        table.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
-            @Override
-            public Component getTableCellRendererComponent(JTable t, Object v, boolean s, boolean f, int r, int c) {
-                super.getTableCellRendererComponent(t, v, s, false, r, c);
-                setBorder(new EmptyBorder(0, 12, 0, 12));
-                setForeground(rows[t.convertRowIndexToModel(r)].isWaiting() ? Ui.INK : Ui.MUTED);
-                setFont(Ui.font(14));
-                setToolTipText(v == null ? null : "<html>" + Ui.esc(v.toString()) + "</html>"); // patient text: never raw HTML
-                // Name wraps onto a second line (the 48px row fits two) instead of being cut: staff call patients by it.
-                if (v != null && t.convertColumnIndexToModel(c) == 2) setText("<html>" + Ui.esc(v.toString()) + "</html>");
-                Ui.tamil(this);
-                return this;
-            }
-        });
-        table.getColumnModel().getColumn(5).setCellRenderer(new DefaultTableCellRenderer() {
-            @Override
-            public Component getTableCellRendererComponent(JTable t, Object v, boolean s, boolean f, int r, int c) {
-                super.getTableCellRendererComponent(t, v, s, false, r, c);
-                setBorder(new EmptyBorder(0, 12, 0, 12));
-                boolean risky = !"Yes".equals(String.valueOf(v));
-                setForeground(risky ? Ui.DANGER : (rows[t.convertRowIndexToModel(r)].isWaiting() ? Ui.INK : Ui.MUTED));
-                setFont(risky ? Ui.bold(14) : Ui.font(14));
-                setIcon(risky ? Ui.warnIcon(Ui.DANGER, 15) : null);
-                setIconTextGap(6);
-                return this;
-            }
-        });
-        table.getColumnModel().getColumn(6).setCellRenderer(Ui.statusCell());
-        // View order No., Name, Needles off, Reason, Pens, Time, Status: the safety flag sits by the name, in view even when the table scrolls.
-        table.moveColumn(5, 3);
-        table.moveColumn(1, 5);
-        table.getTableHeader().setReorderingAllowed(false);
-
-        final javax.swing.table.TableRowSorter<javax.swing.table.TableModel> sorter =
-                new javax.swing.table.TableRowSorter<>(table.getModel());
-        table.setRowSorter(sorter);
+        table.setRowHeight(44);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
 
         final JPanel detail = Ui.card(new BorderLayout());
-        detail.add(Ui.muted("Select a patient to see details."), BorderLayout.NORTH);
+        detail.add(Ui.muted("Select a visit to see what the patient entered."), BorderLayout.NORTH);
+        final JButton start = Ui.primary("Start return");
+        final JButton cancel = Ui.danger("Cancel visit");
+        start.setEnabled(false);
+        cancel.setEnabled(false);
 
         table.getSelectionModel().addListSelectionListener(e -> {
             if (e.getValueIsAdjusting()) return;
-            int vr = table.getSelectedRow();
-            if (vr < 0) return;
-            PatientCheckIn c = rows[table.convertRowIndexToModel(vr)];
-            selectedCheckInId = c.getCheckInId();
-            fillCheckInDetail(detail, c);
+            int r = table.getSelectedRow();
+            if (r < 0) { start.setEnabled(false); cancel.setEnabled(false); return; }
+            fillPendingDetail(detail, rows[r]);
+            start.setEnabled(!rows[r].isNeedleOnly());
+            cancel.setEnabled(true);
+        });
+        start.addActionListener(e -> {
+            int r = table.getSelectedRow();
+            if (r >= 0) show("newreturn", rows[r]);
+        });
+        cancel.addActionListener(e -> {
+            int r = table.getSelectedRow();
+            if (r < 0) return;
+            if (JOptionPane.showConfirmDialog(frame, "Cancel visit " + rows[r].getVisitNo() + "? It will be deleted.",
+                    "Cancel visit", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+            if (!app.getFileManager().removePending(rows[r].getVisitNo(), today())) fail("Could not cancel the visit.");
+            show("pending");
         });
 
-        boolean searchHadFocus = checkInSearch != null && checkInSearch.isFocusOwner();
-        final JTextField search = Ui.searchField("Search name or number", 18);
-        search.setPreferredSize(new Dimension(260, search.getPreferredSize().height));
-        search.setText(checkInQuery);
-        checkInSearch = search;
-        final Runnable applyFilter = () -> {
-            checkInQuery = search.getText();
-            String q = checkInQuery.trim().replace("#", "");
-            // Matches the check-in number (column 0) or the name (column 2), ignoring case.
-            sorter.setRowFilter(q.isEmpty() ? null
-                    : RowFilter.regexFilter("(?i)" + java.util.regex.Pattern.quote(q), 0, 2));
-            if (table.getRowCount() == 0) {
-                detail.removeAll();
-                detail.add(Ui.muted("No patient matches \"" + q + "\"."), BorderLayout.NORTH);
-                detail.revalidate();
-                detail.repaint();
-            } else if (table.getSelectedRow() < 0) {
-                table.setRowSelectionInterval(0, 0);
-            }
-        };
-        search.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            public void insertUpdate(javax.swing.event.DocumentEvent e) { applyFilter.run(); }
-            public void removeUpdate(javax.swing.event.DocumentEvent e) { applyFilter.run(); }
-            public void changedUpdate(javax.swing.event.DocumentEvent e) { }
-        });
-        if (searchHadFocus) SwingUtilities.invokeLater(() -> {
-            search.requestFocusInWindow();
-            search.setCaretPosition(search.getText().length());
-        });
-
-        JPanel body = new JPanel(new BorderLayout(20, 0));
+        JPanel body = new JPanel(new BorderLayout(18, 0));
         body.setOpaque(false);
-        JPanel right = new JPanel(new BorderLayout(0, 16));
-        right.setOpaque(false);
-        right.setPreferredSize(new Dimension(304, 0));
-        if (rows.length == 0) {
-            JPanel empty = Ui.card(new GridBagLayout());
-            JPanel s = Ui.stack(8);
-            JLabel h = Ui.heading(showAllCheckIns ? "No check-ins yet" : "No patients waiting");
-            h.setFont(Ui.bold(18));
-            Ui.add(s, h);
-            Ui.add(s, Ui.muted(server != null ? "Patients scan or open " + serverStatus + " to check in." : serverStatus));
-            empty.add(s);
-            body.add(empty, BorderLayout.CENTER);
-            right.add(containersCard(), BorderLayout.NORTH);
-        } else {
-            JComponent card = Ui.tableCard(table);
-            body.add(card, BorderLayout.CENTER);
-            int keep = 0;
-            for (int i = 0; i < rows.length; i++) if (rows[i].getCheckInId().equals(selectedCheckInId)) keep = i;
-            table.setRowSelectionInterval(keep, keep);
-            applyFilter.run();
-            int vk = table.convertRowIndexToView(keep);
-            if (vk >= 0) { table.setRowSelectionInterval(vk, vk); table.scrollRectToVisible(table.getCellRect(vk, 0, true)); }
-            right.add(detail, BorderLayout.CENTER);
-            right.add(containersCard(), BorderLayout.SOUTH);
-        }
-        body.add(right, BorderLayout.EAST);
-
-        final Ui.Choice filter = new Ui.Choice(new String[]{"waiting", "all"},
-                new String[]{"Waiting (" + lastWaitingCount + ")", "All"});
-        filter.setValue(showAllCheckIns ? "all" : "waiting");
-        filter.onChange(() -> {
-            boolean wantAll = "all".equals(filter.getValue());
-            if (wantAll != showAllCheckIns) { showAllCheckIns = wantAll; show("checkins"); }
-        });
-        JPanel titleRow = Ui.row(20);
-        titleRow.add(Ui.title("Patient check-ins"));
-        titleRow.add(filter);
-        // Without rows there is nothing to search; a spacer keeps the header the same height.
-        return page(titleRow, body, rows.length > 0 ? search : (JComponent) Box.createRigidArea(new Dimension(0, search.getPreferredSize().height)));
+        body.add(new JScrollPane(table), BorderLayout.CENTER);
+        detail.setPreferredSize(new Dimension(330, 100));
+        body.add(detail, BorderLayout.EAST);
+        return page("Pending visits", rows.length + " waiting today. Patients enter these on the pharmacy screen.", body, cancel, start);
     }
 
-    /** "09:30" for today, "Yesterday", or "26 Nov" for older check-ins (timestamp is ISO, yyyy-MM-ddTHH:mm...). */
-    private static String checkInTime(String t) {
-        if (t.length() < 16) return t;
-        LocalDate d;
-        try { d = LocalDate.parse(t.substring(0, 10)); } catch (java.time.format.DateTimeParseException e) { return t; }
-        if (d.equals(LocalDate.now())) return t.substring(11, 16);
-        if (d.equals(LocalDate.now().minusDays(1))) return "Yesterday";
-        return d.format(DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH));
+    private void fillPendingDetail(JPanel detail, PendingReturn p) {
+        detail.removeAll();
+        JPanel s = Ui.stack(8);
+        Ui.add(s, Ui.heading("Visit " + p.getVisitNo()));
+        Ui.add(s, Ui.muted(langLabel(p.getLanguage()) + " · " + p.getLooseNeedles() + " loose needle(s)"));
+        if (p.isNeedleOnly()) {
+            Ui.add(s, Ui.para("Needles only, no pens. Needle-only visits are completed with the new return rules.", 290));
+        }
+        LocalDate day = LocalDate.now();
+        for (int i = 0; i < p.getGroupCount(); i++) {
+            PendingReturn.Group g = p.getGroup(i);
+            String needle = "YES".equals(g.needle) ? "needle attached" : "NO".equals(g.needle) ? "no needle attached" : "not sure about the needle";
+            String exp = "NONE".equals(g.expiryMonth) ? "" : " · expiry " + ("UNREADABLE".equals(g.expiryMonth) ? "unreadable" : g.expiryMonth);
+            Ui.add(s, Ui.para("Group " + (i + 1) + ": " + g.penCount + " pen(s) · " + conditionLabel(g.condition) + exp
+                    + " · " + reasonLabel(g.reason) + " · " + needle, 290));
+        }
+        detail.add(s, BorderLayout.NORTH);
+        detail.revalidate();
+        detail.repaint();
     }
 
     /** Fill level of the active sharps and pen-body containers, shown beside the check-in queue. */
@@ -521,91 +402,6 @@ public class GuiUI {
         return card;
     }
 
-    private void fillCheckInDetail(JPanel detail, final PatientCheckIn c) {
-        detail.removeAll();
-        String no = c.getCheckInId().substring(c.getCheckInId().length() - 3);
-
-        // Header: name and number, IC and language, status chip on the right.
-        JPanel head = new JPanel(new BorderLayout(12, 0));
-        head.setOpaque(false);
-        JPanel who = Ui.stack(4);
-        JLabel name = new JLabel("<html><div style='width:" + (DETAIL_TEXT - 40) + "px'><b>" + Ui.esc(c.getName())
-                + "</b>&nbsp; <span style='color:" + Ui.hex(Ui.MUTED) + ";font-size:13px'>#" + no + "</span></div></html>");
-        name.setFont(Ui.font(18));
-        name.setForeground(Ui.INK);
-        Ui.add(who, name);
-        Ui.add(who, Ui.muted(c.getNric() + " · " + langLabel(c.getLanguage())));
-        head.add(who, BorderLayout.CENTER);
-        JPanel chip = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 3));
-        chip.setOpaque(false);
-        chip.add(Ui.statusPill(c.getStatus()));
-        head.add(chip, BorderLayout.EAST);
-        head.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, Ui.LINE), new EmptyBorder(0, 0, 14, 0)));
-        detail.add(head, BorderLayout.NORTH);
-
-        JPanel s = Ui.stack(16);
-        s.setBorder(new EmptyBorder(14, 0, 4, 2));
-        JPanel pens = Ui.stack(6);
-        Ui.add(pens, Ui.kvRow("Number", String.valueOf(c.getPenCount())));
-        Ui.add(pens, Ui.kvRow("Reason", reasonLabel(c.getReason())));
-        Ui.add(pens, Ui.kvRow("Condition", conditionLabel(c.getCondition())));
-        Ui.add(pens, Ui.kvRow("Expiry", expiryLabel(c.getExpiry())));
-        Ui.add(s, group("Pens", Ui.inset(pens)));
-        if (!"YES".equals(c.getNeedlesRemoved())) {
-            Ui.add(s, Ui.notice("Needles may still be attached",
-                    "Patient answered \"" + Ui.cap(c.getNeedlesRemoved()) + "\". Handle with care; whole pen goes to sharps.",
-                    Ui.DANGER, Ui.DANGER_SOFT, DETAIL_TEXT - 14));
-        }
-        if ("SIDE_EFFECTS".equals(c.getReason())) {
-            Ui.add(s, Ui.notice("Refer to prescriber", "Side effects reported. Refer the patient to their prescribing clinician.",
-                    Ui.WARN, Ui.WARN_SOFT, DETAIL_TEXT - 14));
-        }
-        if (!"-".equals(c.getNote())) Ui.add(s, group("Patient's note", Ui.inset(Ui.para(c.getNote(), DETAIL_TEXT - 10))));
-        if (c.getFollowUps().length > 0) addFollowUpDetail(detail, s, c);
-        if (!"-".equals(c.getSlipId())) Ui.add(s, Ui.kvRow("Return slip", c.getSlipId()));
-        JScrollPane sp = Ui.vscroll(s);
-        sp.getViewport().setBackground(Ui.SURFACE);
-        detail.add(sp, BorderLayout.CENTER);
-
-        if (c.isWaiting()) {
-            JPanel actions = Ui.stack(8);
-            if (isPharmacist()) {
-                JButton start = Ui.primary("Start return");
-                start.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
-                start.addActionListener(e -> show("newreturn", c));
-                Ui.add(actions, start);
-            }
-            JPanel two = new JPanel(new GridLayout(1, 2, 8, 0));
-            two.setOpaque(false);
-            JButton done = Ui.secondary("Mark done");
-            done.addActionListener(e -> {
-                c.markDone("-");
-                if (!app.getFileManager().updateCheckIn(c)) { saveFailed(); return; }
-                show("checkins");
-            });
-            JButton cancel = Ui.danger("Remove");
-            cancel.addActionListener(e -> {
-                if (JOptionPane.showConfirmDialog(frame, "Remove check-in for " + c.getName() + "?", "Remove check-in",
-                        JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
-                    c.markCancelled();
-                    if (!app.getFileManager().updateCheckIn(c)) { saveFailed(); return; }
-                    show("checkins");
-                }
-            });
-            two.add(done);
-            two.add(cancel);
-            two.setAlignmentX(Component.LEFT_ALIGNMENT);
-            Ui.add(actions, two);
-            actions.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(1, 0, 0, 0, Ui.LINE), new EmptyBorder(14, 0, 0, 0)));
-            detail.add(actions, BorderLayout.SOUTH);
-        }
-        Ui.tamil(detail);
-        detail.revalidate();
-        detail.repaint();
-    }
-
     /** A sentence-case heading over its content (detail panel groups); content may be null. */
     private static JPanel group(String heading, JComponent content) {
         JPanel g = Ui.stack(8);
@@ -624,192 +420,6 @@ public class GuiUI {
     private static String expiryLabel(String code) {
         for (int i = 0; i < EXPIRIES.length; i++) if (EXPIRIES[i].equals(code)) return EXPIRY_LABELS[i];
         return Ui.cap(code);
-    }
-
-    /** Follow-up questions with the patient's answer, any staff correction, and an Edit button (pharmacist, admin). */
-    private void addFollowUpDetail(final JPanel detail, JPanel s, final PatientCheckIn c) {
-        Ui.add(s, group("Follow-up questions", null));
-        final PatientCheckIn.FollowUp[] qa = c.getFollowUps();
-        for (int i = 0; i < qa.length; i++) {
-            final int idx = i;
-            final PatientCheckIn.FollowUp f = qa[i];
-            JPanel q = Ui.stack(2);
-            // Only the first 3 questions of an AI check-in were written by the AI; the rest are built-in or staff-added.
-            Ui.add(q, Ui.muted(("ai".equals(c.getQaSrc()) && i < 3 ? "AI question: " : "Standard question: ") + f.question));
-            boolean edited = !f.staffAnswer.isEmpty();
-            Ui.add(q, Ui.para(f.answer.isEmpty() ? "(no answer)" : (edited ? "Patient said: " : "") + f.answer, DETAIL_TEXT));
-            if (edited) {
-                Ui.add(q, Ui.para("Staff corrected: " + f.staffAnswer, DETAIL_TEXT));
-                String when = f.editedAt.length() >= 16 ? f.editedAt.substring(0, 10) + " " + f.editedAt.substring(11, 16) : f.editedAt;
-                Ui.add(q, Ui.muted("Edited by " + (f.editedBy.isEmpty() ? "staff" : f.editedBy) + (when.isEmpty() ? "" : ", " + when)));
-            }
-            if (isPharmacist() || isAdmin()) {
-                JButton edit = Ui.secondary("Edit answer");
-                edit.addActionListener(e -> editFollowUp(detail, c, idx));
-                JPanel r = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 4));
-                r.setOpaque(false);
-                r.add(edit);
-                Ui.add(q, r);
-            }
-            Ui.add(s, q);
-        }
-    }
-
-    private void editFollowUp(JPanel detail, PatientCheckIn c, int idx) {
-        PatientCheckIn.FollowUp f = c.getFollowUps()[idx];
-        JTextArea a = Ui.area(3);
-        // Pre-filled text the pharmacist fixes word by word: no select-all on focus here.
-        for (java.awt.event.FocusListener l : a.getFocusListeners()) a.removeFocusListener(l);
-        a.setText(f.staffAnswer.isEmpty() ? f.answer : f.staffAnswer);
-        JPanel p = Ui.stack(8);
-        Ui.add(p, Ui.para(f.question, 380));
-        Ui.add(p, Ui.muted("Patient's original answer: " + (f.answer.isEmpty() ? "(none)" : f.answer)));
-        Ui.add(p, a);
-        Ui.tamil(p);
-        if (JOptionPane.showConfirmDialog(frame, p, "Edit answer", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
-                != JOptionPane.OK_OPTION) return;
-        // Saving the original text again counts as "no correction".
-        String text = a.getText().trim();
-        if (text.length() > 200) { fail("Keep the answer under 200 characters (" + text.length() + " now)."); return; }
-        if (!app.getFileManager().updateFollowUpAnswer(c.getCheckInId(), idx, text.equals(f.answer) ? "" : text, staff.getName())) {
-            JOptionPane.showMessageDialog(frame, "The answer could not be saved. Close any program using patient_checkins.txt and try again.",
-                    "Save failed", JOptionPane.ERROR_MESSAGE);
-        }
-        PatientCheckIn fresh = app.getFileManager().findCheckIn(c.getCheckInId());
-        if (fresh != null) fillCheckInDetail(detail, fresh);
-    }
-
-    // =====================================================================
-    // FOLLOW-UP QUESTION BANK
-    // =====================================================================
-
-    private JComponent followUpsPage() {
-        final FollowUpBank[] bank = app.getFileManager().loadFollowUps();
-        Object[][] data = new Object[bank.length][3];
-        for (int i = 0; i < bank.length; i++) {
-            data[i] = new Object[]{Ui.cap(bank[i].origin), bank[i].active ? "Yes" : "No", bank[i].text[0]};
-        }
-        final JTable table = new JTable(new DefaultTableModel(data, new String[]{"Origin", "Active", "English text"}) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        });
-        Ui.styleTable(table);
-        table.getColumnModel().getColumn(0).setPreferredWidth(90);
-        table.getColumnModel().getColumn(0).setMaxWidth(110);
-        table.getColumnModel().getColumn(1).setPreferredWidth(70);
-        table.getColumnModel().getColumn(1).setMaxWidth(90);
-        table.getColumnModel().getColumn(2).setPreferredWidth(600);
-
-        JButton add = Ui.primary("Add question");
-        add.addActionListener(e -> {
-            addQuestionAuto(bank);
-        });
-        JButton edit = Ui.secondary("Edit text");
-        edit.addActionListener(e -> {
-            FollowUpBank b = selectedBank(table, bank);
-            if (b != null && followUpDialog(b) != null) {
-                if (!app.getFileManager().saveFollowUps(bank)) { saveFailed(); return; }
-                show("followups");
-            }
-        });
-        JButton toggle = Ui.secondary("Activate / Deactivate");
-        toggle.addActionListener(e -> {
-            FollowUpBank b = selectedBank(table, bank);
-            if (b == null) return;
-            b.active = !b.active;
-            if (!app.getFileManager().saveFollowUps(bank)) { saveFailed(); return; }
-            show("followups");
-        });
-        JButton del = Ui.danger("Delete");
-        del.addActionListener(e -> {
-            FollowUpBank b = selectedBank(table, bank);
-            if (b == null) return;
-            if (b.isDefault()) { fail("Built-in questions cannot be deleted. Use Deactivate instead."); return; }
-            if (JOptionPane.showConfirmDialog(frame, "Delete this question?\n" + b.text[0], "Delete question",
-                    JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
-            FollowUpBank[] less = new FollowUpBank[bank.length - 1];
-            int k = 0;
-            for (int i = 0; i < bank.length; i++) if (bank[i] != b) less[k++] = bank[i];
-            if (!app.getFileManager().saveFollowUps(less)) { saveFailed(); return; }
-            show("followups");
-        });
-
-        JPanel body = new JPanel(new BorderLayout(0, 12));
-        body.setOpaque(false);
-        body.add(Ui.tableBox(table), BorderLayout.CENTER);
-        body.add(Ui.muted("Built-in questions are asked when the AI is off or fails. Added questions are always asked after them (6 in total at most)."),
-                BorderLayout.SOUTH);
-        return page("Follow-up questions", "Questions patients answer after check-in", body, add, edit, toggle, del);
-    }
-
-    private void saveFailed() {
-        fail("Could not save. Another program may be using the data file, or the file has a damaged line (see the system warnings). Nothing was changed.");
-    }
-
-    /** Staff types the question once, in any language; the AI detects it and fills English, Malay, Chinese and Tamil. */
-    private void addQuestionAuto(FollowUpBank[] bank) {
-        JTextArea area = Ui.area(3);
-        JPanel p = Ui.stack(8);
-        Ui.add(p, Ui.labelled("Question (any language: it is detected and translated for patients)", area));
-        if (JOptionPane.showConfirmDialog(frame, p, "Add question", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
-                != JOptionPane.OK_OPTION) return;
-        final String text = area.getText().trim();
-        if (text.isEmpty()) { fail("Type the question first."); return; }
-        if (text.length() > 200) { fail("Keep the question under 200 characters (" + text.length() + " now)."); return; }
-        if (!text.matches(".*[?\\uFF1F]\\s*$")) { fail("End the question with a question mark."); return; }
-        toast("Translating…");
-        final FileManager fm = app.getFileManager();
-        new SwingWorker<String[], Void>() {
-            @Override protected String[] doInBackground() throws Exception {
-                AIHelper ai = new AIHelper(fm.getConfig("API_KEY", ""),
-                        fm.getConfig("API_URL", "https://api.ilmu.ai/v1/chat/completions"), fm.getConfig("MODEL", "ilmu-glm-5.3"));
-                return FollowUpBank.translateAll(ai, text);
-            }
-            @Override protected void done() {
-                String[] t;
-                try {
-                    t = get();
-                } catch (Exception ex) {
-                    if (JOptionPane.showConfirmDialog(frame, "Could not translate it automatically.\nSave it as typed? Patients will see it in every language exactly as you wrote it.",
-                            "Translation failed", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
-                    t = new String[]{text, "", "", ""};
-                }
-                FollowUpBank[] cur = fm.loadFollowUps();
-                FollowUpBank n = new FollowUpBank(FollowUpBank.nextAddonId(cur), true, "ADDON", t[0], t[1], t[2], t[3]);
-                FollowUpBank[] more = java.util.Arrays.copyOf(cur, cur.length + 1);
-                more[cur.length] = n;
-                if (!fm.saveFollowUps(more)) { saveFailed(); return; }
-                // The AI call takes seconds: do not replace a page the staff member has moved on to.
-                if ("followups".equals(currentPage)) show("followups"); else toast("Question added.");
-            }
-        }.execute();
-    }
-
-    private FollowUpBank selectedBank(JTable table, FollowUpBank[] bank) {
-        int vr = table.getSelectedRow();
-        if (vr < 0) { toast("Select a question first."); return null; }
-        return bank[table.convertRowIndexToModel(vr)];
-    }
-
-    /** Add (existing == null: returns the new entry) or edit (updates the entry, returns it). Null if cancelled or invalid. */
-    private FollowUpBank followUpDialog(FollowUpBank existing) {
-        String[] names = {"English (required)", "Bahasa Melayu", "中文", "தமிழ்"};
-        JTextArea[] areas = new JTextArea[4];
-        JPanel p = Ui.stack(8);
-        for (int i = 0; i < 4; i++) {
-            areas[i] = Ui.area(2);
-            if (existing != null) areas[i].setText(existing.text[i]);
-            Ui.add(p, Ui.labelled(names[i], areas[i]));
-        }
-        Ui.tamil(p);
-        if (JOptionPane.showConfirmDialog(frame, p, existing == null ? "Add question" : "Edit question",
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return null;
-        if (areas[0].getText().trim().isEmpty()) { fail("The English text is required."); return null; }
-        FollowUpBank b = existing;
-        if (b == null) {
-            b = new FollowUpBank(FollowUpBank.nextAddonId(app.getFileManager().loadFollowUps()), true, "ADDON", "", "", "", "");
-        }
-        for (int i = 0; i < 4; i++) b.setText(i, areas[i].getText());
-        return b;
     }
 
     private JPanel kv(String k, String v) {
@@ -836,12 +446,12 @@ public class GuiUI {
     // NEW RETURN (one page instead of a 4-step wizard)
     // =====================================================================
 
-    private JComponent newReturnPage(final PatientCheckIn from) {
+    private JComponent newReturnPage(final PendingReturn from) {
         JPanel form = Ui.stack(16);
 
         if (from != null) {
-            Ui.add(form, Ui.notice("From check-in No. " + from.getCheckInId().substring(from.getCheckInId().length() - 3),
-                    from.getName() + " · " + from.getMaskedNric() + ". Answers are filled in from the patient's phone; check them with the patient.",
+            Ui.add(form, Ui.notice("From pending visit " + from.getVisitNo() + " (group 1 of " + from.getGroupCount() + ")",
+                    "Entered by the patient on the pharmacy screen. Check every answer with the patient. Needles and the other groups stay in the visit until their returns are saved.",
                     Ui.ACCENT_DARK, Ui.ACCENT_SOFT));
         }
 
@@ -849,7 +459,7 @@ public class GuiUI {
         JPanel pens = Ui.card(new BorderLayout());
         JPanel ps = Ui.stack(14);
         Ui.add(ps, Ui.heading("1  Pens"));
-        final JSpinner penCount = Ui.number(from != null ? from.getPenCount() : 1, 1, 50);
+        final JSpinner penCount = Ui.number(from != null && from.getGroupCount() > 0 ? Math.min(50, from.getGroup(0).penCount) : 1, 1, 50);
         Ui.add(ps, Ui.labelled("How many pens?", penCount));
         final Ui.Choice reason = new Ui.Choice(REASONS, REASON_LABELS);
         Ui.add(ps, Ui.labelled("Why are they returned?", reason));
@@ -868,7 +478,7 @@ public class GuiUI {
         Ui.add(ns, Ui.heading("2  Needle safety"));
         final Ui.Choice removed = new Ui.Choice(new String[]{"YES", "NO"}, new String[]{"Yes, all removed", "No, still attached"});
         Ui.add(ns, Ui.labelled("Have you checked that every needle is removed?", removed));
-        final JSpinner needleCount = Ui.number(0, 0, 100);
+        final JSpinner needleCount = Ui.number(from != null ? Math.min(100, from.getLooseNeedles()) : 0, 0, 100);
         final JPanel needleCountRow = Ui.labelled("Loose needles put into the sharps bin", needleCount);
         final JPanel attachedBox = Ui.stack(10);
         Ui.add(attachedBox, Ui.notice("Never refuse: whole pen goes to sharps",
@@ -896,7 +506,6 @@ public class GuiUI {
         referral.setVisible(false);
         Ui.add(cs, referral);
         final JTextArea note = Ui.area(2);
-        if (from != null && !"-".equals(from.getNote())) note.setText(from.getNote());
         Ui.add(cs, Ui.labelled("Observation note (optional)", new JScrollPane(note)));
         final JButton ask = Ui.secondary("Suggest 3 questions");
         final JLabel aiOut = Ui.para("", 560);
@@ -920,11 +529,13 @@ public class GuiUI {
         cond.onChange(update);
         exp.onChange(update);
         removed.onChange(update);
-        if (from != null) {
-            reason.setValue(from.getReason());
-            if (!"UNKNOWN".equals(from.getCondition())) cond.setValue(from.getCondition());
-            exp.setValue(from.getExpiry());
-            if ("YES".equals(from.getNeedlesRemoved())) removed.setValue("YES");
+        if (from != null && from.getGroupCount() > 0) {
+            PendingReturn.Group g0 = from.getGroup(0);
+            reason.setValue(g0.reason);
+            cond.setValue(g0.condition);
+            exp.setValue(g0.expiryStatus(LocalDate.now()));
+            if ("NO".equals(g0.needle)) removed.setValue("YES");        // no needle attached
+            else if ("YES".equals(g0.needle)) removed.setValue("NO");   // needle still attached
         }
         update.run();
 
@@ -984,7 +595,7 @@ public class GuiUI {
         return page("New return", "Fill in the three sections, then save.", sp, clear, save);
     }
 
-    private void saveReturn(PatientCheckIn from, int pens, String reason, String cond, String exp, String removed,
+    private void saveReturn(PendingReturn from, int pens, String reason, String cond, String exp, String removed,
                             int needles, String incidentNote, boolean counselled, boolean aiUsed) {
         if (reason == null) { fail("Choose why the pens are returned."); return; }
         if (cond == null) { fail("Choose the pen condition."); return; }
@@ -1019,12 +630,9 @@ public class GuiUI {
             ReturnRecord rec = app.processReturnIntake(slip, LocalDate.now().toString(), staff, reason, cond, exp,
                     pens, attached ? pens : needles, attached, ClinicalValidator.maskSensitiveNumbers(incidentNote),
                     counselled, aiUsed, sharps, body);
-            if (from != null) {
-                from.markDone(rec.getSlipId());
-                app.getFileManager().updateCheckIn(from);
-            }
+            if (from != null) app.getFileManager().consumePendingGroup(from.getVisitNo(), 0, today());
             toast("Saved. Slip " + rec.getSlipId());
-            show(from != null ? "checkins" : "newreturn");
+            show(from != null ? "pending" : "newreturn");
         } catch (Exception ex) {
             fail("Could not save: " + ex.getMessage());
         }
@@ -1439,8 +1047,8 @@ public class GuiUI {
         String[] integ = app.getFileManager().getDataFileIntegritySummary();
         for (int i = 0; i < integ.length; i++) sb.append(integ[i]).append("\n");
         int[] n = new int[1];
-        app.getFileManager().loadCheckIns(n);
-        sb.append("patient_checkins.txt: ").append(n[0]).append(" records");
+        app.getFileManager().loadPending(n, today());
+        sb.append("pending.txt: ").append(n[0]).append(" visit(s) today");
         files.add(mono(sb.toString()), BorderLayout.CENTER);
         Ui.add(s, files);
 

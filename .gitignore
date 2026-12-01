@@ -10,6 +10,8 @@ dist/
 # NetBeans specific artifacts
 nbproject/private/
 
-# Patient check-ins hold names and IC numbers: never commit them
-data/patient_checkins.txt
+# Generated report files
 reports/
+
+# Only one running copy: this lock file is never committed
+data/app.lock

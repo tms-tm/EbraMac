@@ -32,6 +32,16 @@ public class FileManager {
     private String[] loadWarnings = new String[32];
     private int warningCount = 0;
 
+    /** For tests: keeps every data file in the given folder and uses the default settings. */
+    FileManager(String testDataDir) {
+        String d = testDataDir.endsWith(File.separator) ? testDataDir : testDataDir + File.separator;
+        new File(d).mkdirs();
+        this.dataDir = d;
+        this.reportsDir = d;
+        this.configFile = d + "config.txt";
+        loadConfig();
+    }
+
     public FileManager() {
         // Detect appropriate data directory
         File dirCheck = new File("data");
@@ -107,6 +117,9 @@ public class FileManager {
             putConfig("COST_PER_PEN", "18.50");
             putConfig("PENBODY_STREAM", "PHARMACEUTICAL_PLASTIC_RECYCLING");
             putConfig("MAX_STORAGE_DAYS", "30");
+            putConfig("FRONTEND", "WEB");
+            putConfig("SHARPS_CAPACITY", "150");
+            putConfig("PENBODY_CAPACITY", "100");
             putConfig("UI_MODE", "UNICODE");
             putConfig("USE_COLOR", "false");
             return;
@@ -928,126 +941,180 @@ public class FileManager {
     }
 
     // =========================================================================
-    // PATIENT CHECK-INS (submitted from the patient web app)
+    // PENDING VISITS (data/pending.txt)
+    // First line:  COUNTER|date|lastNumber   Then one line per group (see PendingReturn).
+    // Numbers restart at V-001 each day and are never reused within a day, even after a cancel.
+    // Visits from an earlier day are deleted the first time the file is used on a new day.
     // =========================================================================
 
-    /** Shared lock: the web server thread and the staff window both touch this file. */
-    private static final Object CHECKIN_LOCK = new Object();
+    public static final int MAX_PENDING = 50;
+    private static final Object PENDING_LOCK = new Object();
 
-    public PatientCheckIn[] loadCheckIns(int[] outCount) {
-        PatientCheckIn[] arr = new PatientCheckIn[16];
+    /** What one read of pending.txt found. */
+    private static class PendingFile {
+        int lastNumber = 0;
+        PendingReturn[] visits = new PendingReturn[MAX_PENDING + 1];
         int count = 0;
-        synchronized (CHECKIN_LOCK) {
-            File f = new File(dataDir + "patient_checkins.txt");
-            if (f.exists()) {
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"))) {
-                    String line;
-                    while ((line = br.readLine()) != null) {
-                        if (line.trim().isEmpty()) continue;
-                        PatientCheckIn c = PatientCheckIn.fromPipe(line);
-                        if (c == null) {
-                            addWarning("Skipped malformed line in patient_checkins.txt");
-                            continue;
-                        }
-                        if (count == arr.length) {
-                            PatientCheckIn[] bigger = new PatientCheckIn[arr.length * 2];
-                            for (int i = 0; i < count; i++) bigger[i] = arr[i];
-                            arr = bigger;
-                        }
-                        arr[count++] = c;
-                    }
-                } catch (IOException e) {
-                    addWarning("Could not read patient_checkins.txt: " + e.getMessage());
-                }
-            }
-        }
-        outCount[0] = count;
-        return arr;
+        boolean changed = false;   // old visits dropped or counter reset: the file should be rewritten
     }
 
-    public void appendCheckIn(PatientCheckIn c) throws IOException {
-        synchronized (CHECKIN_LOCK) {
-            try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(
-                    new FileOutputStream(dataDir + "patient_checkins.txt", true), "UTF-8"))) {
-                pw.println(c.toPipeString());
+    /** Reads the file for today. Bad lines are skipped, counted and warned about; the file is backed up once first. */
+    private PendingFile readPending(String today) {
+        PendingFile pf = new PendingFile();
+        File f = new File(dataDir + "pending.txt");
+        if (!f.exists()) return pf;
+        String counterDate = "";
+        String[] lines = new String[400];
+        int n = 0;
+        int skipped = 0;
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.trim().isEmpty()) continue;
+                if (line.startsWith("COUNTER|")) {
+                    String[] c = splitPipe(line);
+                    try {
+                        if (c.length != 3) throw new NumberFormatException();
+                        counterDate = c[1];
+                        pf.lastNumber = Integer.parseInt(c[2]);
+                    } catch (NumberFormatException e) { skipped++; }
+                    continue;
+                }
+                if (n == lines.length) lines = java.util.Arrays.copyOf(lines, n * 2);
+                lines[n++] = line;
             }
+        } catch (IOException e) {
+            addWarning("Could not read pending.txt: " + e.getMessage());
+            return pf;
+        }
+        // group the lines by visit number (same visit lines sit together, but do not rely on it)
+        boolean[] used = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            if (used[i]) continue;
+            String[] first = splitPipe(lines[i]);
+            String no = first.length > 0 ? first[0] : "";
+            String[] mine = new String[PendingReturn.MAX_GROUPS + 1];
+            int m = 0;
+            for (int j = i; j < n; j++) {
+                if (used[j]) continue;
+                String[] fj = splitPipe(lines[j]);
+                if (fj.length > 0 && fj[0].equals(no) && m < mine.length) { mine[m++] = lines[j]; used[j] = true; }
+            }
+            PendingReturn p = PendingReturn.fromLines(mine, m);
+            if (p == null) { skipped += m; continue; }
+            if (!today.equals(p.getDate())) { pf.changed = true; continue; } // earlier day: deleted
+            if (pf.count < pf.visits.length) pf.visits[pf.count++] = p;
+        }
+        if (!today.equals(counterDate)) {
+            if (pf.lastNumber != 0) pf.changed = true;
+            pf.lastNumber = 0; // new day: numbers restart
+        }
+        if (skipped > 0) {
+            addWarning("pending.txt: skipped " + skipped + " line(s) that cannot be read (a backup is kept as pending.txt.bak).");
+            File bak = new File(dataDir + "pending.txt.bak");
+            if (!bak.exists()) {
+                try { java.nio.file.Files.copy(f.toPath(), bak.toPath()); } catch (IOException e) { addWarning("Could not back up pending.txt: " + e.getMessage()); }
+            }
+            pf.changed = true;
+        }
+        if (pf.changed) writePending(pf, today);
+        return pf;
+    }
+
+    private boolean writePending(PendingFile pf, String today) {
+        String[] lines = new String[1 + pf.count * PendingReturn.MAX_GROUPS];
+        int n = 0;
+        lines[n++] = "COUNTER|" + today + "|" + pf.lastNumber;
+        for (int i = 0; i < pf.count; i++) {
+            String[] vl = pf.visits[i].toLines();
+            for (int k = 0; k < vl.length; k++) lines[n++] = vl[k];
+        }
+        return writeAtomic("pending.txt", java.util.Arrays.copyOf(lines, n));
+    }
+
+    /** Today's pending visits, oldest first. Earlier days are deleted on the way. */
+    public PendingReturn[] loadPending(int[] outCount, String today) {
+        synchronized (PENDING_LOCK) {
+            PendingFile pf = readPending(today);
+            outCount[0] = pf.count;
+            return java.util.Arrays.copyOf(pf.visits, pf.count);
         }
     }
 
     /**
-     * Rewrites one check-in in place (status change). Re-reads the file first so
-     * check-ins that arrived from the web app in the meantime are not lost.
+     * Checks and saves a new pending visit and returns its number, e.g. "V-014".
+     * ValidationException code "full" when 50 visits are already waiting, and code "server" if the
+     * save fails; in both cases nothing is saved and no number is given out.
      */
-    public boolean updateCheckIn(PatientCheckIn changed) {
-        synchronized (CHECKIN_LOCK) {
-            int[] n = new int[1];
-            PatientCheckIn[] all = loadCheckIns(n);
-            if (!allLinesReadable("patient_checkins.txt", n[0])) return false;
-            String[] lines = new String[n[0]];
-            for (int i = 0; i < n[0]; i++) {
-                PatientCheckIn c = all[i];
-                if (c.getCheckInId().equals(changed.getCheckInId())) {
-                    // Keep follow-up edits made since the caller loaded this record.
-                    changed.setFollowUps(c.getQaSrc(), c.getFollowUps());
-                    c = changed;
-                }
-                lines[i] = c.toPipeString();
-            }
-            return writeAtomic("patient_checkins.txt", lines);
+    public String addPending(PendingReturn p, String today) throws ValidationException {
+        p.validate(java.time.LocalDate.parse(today));
+        synchronized (PENDING_LOCK) {
+            PendingFile pf = readPending(today);
+            if (pf.count >= MAX_PENDING) throw new ValidationException("full", "Please see the pharmacist.");
+            int number = pf.lastNumber + 1;
+            String no = String.format("V-%03d", number);
+            p.setVisit(no, today);
+            pf.visits[pf.count++] = p;
+            pf.lastNumber = number;
+            if (!writePending(pf, today)) throw new ValidationException("server", "Please see the pharmacist.");
+            return no;
         }
     }
 
-    /** Staff correction of one follow-up answer; the patient's original answer is kept. Returns false if not found. */
-    public boolean updateFollowUpAnswer(String checkInId, int index, String staffAnswer, String editedBy) {
-        synchronized (CHECKIN_LOCK) {
-            int[] n = new int[1];
-            PatientCheckIn[] all = loadCheckIns(n);
-            if (!allLinesReadable("patient_checkins.txt", n[0])) return false;
-            boolean found = false;
-            String[] lines = new String[n[0]];
-            for (int i = 0; i < n[0]; i++) {
-                PatientCheckIn c = all[i];
-                if (c.getCheckInId().equals(checkInId) && index >= 0 && index < c.getFollowUps().length) {
-                    PatientCheckIn.FollowUp f = c.getFollowUps()[index];
-                    String a = staffAnswer == null ? "" : staffAnswer.trim();
-                    if (a.length() > 200) a = a.substring(0, 200);
-                    f.staffAnswer = a;
-                    f.editedBy = editedBy == null ? "" : editedBy;
-                    f.editedAt = java.time.LocalDateTime.now().withNano(0).format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME);
-                    found = true;
-                }
-                lines[i] = c.toPipeString();
-            }
-            return found && writeAtomic("patient_checkins.txt", lines);
+    public PendingReturn findPending(String visitNo, String today) {
+        synchronized (PENDING_LOCK) {
+            PendingFile pf = readPending(today);
+            for (int i = 0; i < pf.count; i++) if (pf.visits[i].getVisitNo().equalsIgnoreCase(visitNo)) return pf.visits[i];
+            return null;
+        }
+    }
+
+    /** Deletes a pending visit (cancel, or after it is completed). False if there is no such visit. */
+    public boolean removePending(String visitNo, String today) {
+        synchronized (PENDING_LOCK) {
+            PendingFile pf = readPending(today);
+            int at = -1;
+            for (int i = 0; i < pf.count; i++) if (pf.visits[i].getVisitNo().equalsIgnoreCase(visitNo)) at = i;
+            if (at < 0) return false;
+            for (int i = at; i < pf.count - 1; i++) pf.visits[i] = pf.visits[i + 1];
+            pf.visits[--pf.count] = null;
+            return writePending(pf, today);
+        }
+    }
+
+    /** The pharmacist's corrected version of a visit replaces the saved one. */
+    public void replacePending(PendingReturn changed, String today) throws ValidationException {
+        changed.validate(java.time.LocalDate.parse(today));
+        synchronized (PENDING_LOCK) {
+            PendingFile pf = readPending(today);
+            int at = -1;
+            for (int i = 0; i < pf.count; i++) if (pf.visits[i].getVisitNo().equalsIgnoreCase(changed.getVisitNo())) at = i;
+            if (at < 0) throw new ValidationException("No pending visit found.");
+            pf.visits[at] = changed;
+            if (!writePending(pf, today)) throw new ValidationException("server", "Could not save. Nothing was changed.");
         }
     }
 
     /**
-     * A whole-file rewrite would silently drop any line that failed to parse (hand-edited, damaged).
-     * Refuse to rewrite unless every non-empty line was loaded.
+     * Takes one group out of a visit once its return has been saved (the loose needles go with the first
+     * group). The visit is deleted when nothing is left. False if the visit or group is not found.
      */
-    private boolean allLinesReadable(String name, int loaded) {
-        int lines = 0;
-        File f = new File(dataDir + name);
-        if (f.exists()) {
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"))) {
-                String line;
-                while ((line = br.readLine()) != null) if (!line.trim().isEmpty()) lines++;
-            } catch (IOException e) {
-                addWarning("Could not read " + name + ": " + e.getMessage());
-                return false;
+    public boolean consumePendingGroup(String visitNo, int groupIndex, String today) {
+        synchronized (PENDING_LOCK) {
+            PendingFile pf = readPending(today);
+            int at = -1;
+            for (int i = 0; i < pf.count; i++) if (pf.visits[i].getVisitNo().equalsIgnoreCase(visitNo)) at = i;
+            if (at < 0) return false;
+            PendingReturn p = pf.visits[at];
+            if (groupIndex < 0 || (groupIndex >= p.getGroupCount() && !p.isNeedleOnly())) return false;
+            p.removeGroup(groupIndex);
+            p.setLooseNeedles(0);
+            if (p.getGroupCount() == 0) {
+                for (int i = at; i < pf.count - 1; i++) pf.visits[i] = pf.visits[i + 1];
+                pf.visits[--pf.count] = null;
             }
+            return writePending(pf, today);
         }
-        if (lines == loaded) return true;
-        addWarning(name + " has " + (lines - loaded) + " line(s) that cannot be read. Not saving, so nothing is lost: fix or remove those lines first.");
-        return false;
-    }
-
-    public PatientCheckIn findCheckIn(String id) {
-        int[] n = new int[1];
-        PatientCheckIn[] all = loadCheckIns(n);
-        for (int i = 0; i < n[0]; i++) if (all[i].getCheckInId().equals(id)) return all[i];
-        return null;
     }
 
     /** Writes the lines to a temp file then moves it over the target, so a crash never leaves half a file. */
@@ -1082,79 +1149,6 @@ public class FileManager {
         }
     }
 
-    // =========================================================================
-    // FOLLOW-UP QUESTION BANK (data/followup_questions.txt)
-    // =========================================================================
-
-    private static final Object FOLLOWUP_LOCK = new Object();
-    private volatile boolean bankDamaged; // last load skipped a line or failed to read: saving would lose data
-
-    /** Loads the bank; seeds the 3 DEFAULT questions the first time (file missing). */
-    public FollowUpBank[] loadFollowUps() {
-        synchronized (FOLLOWUP_LOCK) {
-            FollowUpBank[] list = new FollowUpBank[16]; // plain array + counter, no Collections
-            int count = 0;
-            bankDamaged = false;
-            File f = new File(dataDir + "followup_questions.txt");
-            if (!f.exists()) {
-                FollowUpBank[] seed = FollowUpBank.seed();
-                saveFollowUps(seed);
-                return seed;
-            }
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    if (line.trim().isEmpty()) continue;
-                    FollowUpBank b = FollowUpBank.fromPipe(line);
-                    if (b == null) { bankDamaged = true; addWarning("Skipped malformed line in followup_questions.txt"); }
-                    else {
-                        if (count == list.length) list = java.util.Arrays.copyOf(list, count * 2);
-                        list[count++] = b;
-                    }
-                }
-            } catch (IOException e) {
-                bankDamaged = true;
-                addWarning("Could not read followup_questions.txt: " + e.getMessage());
-            }
-            return java.util.Arrays.copyOf(list, count);
-        }
-    }
-
-    public boolean saveFollowUps(FollowUpBank[] all) {
-        synchronized (FOLLOWUP_LOCK) {
-            if (bankDamaged) {
-                addWarning("followup_questions.txt has lines that cannot be read. Not saving, so nothing is lost: fix or remove those lines first.");
-                return false;
-            }
-            String[] lines = new String[all.length];
-            for (int i = 0; i < all.length; i++) lines[i] = all[i].toPipeString();
-            return writeAtomic("followup_questions.txt", lines);
-        }
-    }
-
-    /** Next check-in number for today, e.g. P-20261124-007. */
-    public String nextCheckInId(String yyyymmdd) {
-        synchronized (CHECKIN_LOCK) {
-            int[] n = new int[1];
-            PatientCheckIn[] all = loadCheckIns(n);
-            int max = 0;
-            String prefix = "P-" + yyyymmdd + "-";
-            for (int i = 0; i < n[0]; i++) {
-                String id = all[i].getCheckInId();
-                if (id.startsWith(prefix)) {
-                    try {
-                        int v = Integer.parseInt(id.substring(prefix.length()));
-                        if (v > max) max = v;
-                    } catch (NumberFormatException ignored) { }
-                }
-            }
-            String num = String.valueOf(max + 1);
-            while (num.length() < 3) num = "0" + num;
-            return prefix + num;
-        }
-    }
-
-    public Object getCheckInLock() { return CHECKIN_LOCK; }
 
     public String getDataDir() { return dataDir; }
     public String getReportsDir() { return reportsDir; }

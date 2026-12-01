@@ -151,44 +151,109 @@ public class SystemVerificationTest {
             failed++;
         }
 
-        // SCENARIO 6: CHECK-IN LINE FORMATS (old 13-field and new 14-field with follow-ups)
-        System.out.println("\n[TEST SCENARIO 6] Check-in Old Format Loads / Follow-up Round Trip...");
+        // SCENARIO 6: PENDING VISIT RULES (explicit checks, so they fail even without -ea)
+        System.out.println("\n[TEST SCENARIO 6] Pending Visit Rules and Line Format...");
         try {
-            PatientCheckIn old = PatientCheckIn.fromPipe(
-                    "P-20260101-001|2026-01-01T09:00:00|Ali|900101-01-1234|EXPIRED|2|EMPTY|EXPIRED|YES|en|-|WAITING|-");
-            assert old != null && old.getFollowUps().length == 0 && "none".equals(old.getQaSrc()) : "Old-format line must load";
+            java.time.LocalDate today = java.time.LocalDate.now();
+            String future = String.format("%04d-%02d", today.plusMonths(6).getYear(), today.plusMonths(6).getMonthValue());
+            String past = String.format("%04d-%02d", today.minusMonths(2).getYear(), today.minusMonths(2).getMonthValue());
 
-            PatientCheckIn c = PatientCheckIn.fromPipe(old.toPipeString());
-            String nasty = "a|b\nc \"quoted\" ; , % \u4e2d";
-            c.setFollowUps("ai", new PatientCheckIn.FollowUp[]{
-                new PatientCheckIn.FollowUp("Q|1?\n", nasty, "fixed|ans", "Dr Tan", "2026-01-01T10:00:00"),
-                new PatientCheckIn.FollowUp("Q2?", "", "", "", "")});
-            String line = c.toPipeString();
-            assert line.indexOf('\n') < 0 && FileManager.splitPipe(line).length == 14 : "Encoded line must stay one 14-field line";
-            PatientCheckIn back = PatientCheckIn.fromPipe(line);
-            assert back != null && "ai".equals(back.getQaSrc()) && back.getFollowUps().length == 2 : "Round trip lost data";
-            assert back.getFollowUps()[0].answer.equals(nasty) : "Answer with pipes/newlines/quotes changed";
-            assert back.getFollowUps()[0].question.equals("Q|1?\n") && back.getFollowUps()[0].staffAnswer.equals("fixed|ans");
-            assert back.getFollowUps()[0].editedBy.equals("Dr Tan") && back.getFollowUps()[1].answer.isEmpty();
-            System.out.println("  --> [PASS] Old line loads; new line round-trips pipes, newlines and quotes.");
+            PendingReturn v = new PendingReturn("bm", 3);
+            v.addGroup(new PendingReturn.Group("NO", 2, "PARTIAL", future, "NO_LONGER_NEEDED"));
+            v.addGroup(new PendingReturn.Group("UNSURE", 1, "EMPTY", "2020-01", "OTHER"));
+            v.validate(today);
+            check("NONE".equals(v.getGroup(1).expiryMonth), "an empty pen must get expiry NONE");
+            check("UNEXPIRED".equals(v.getGroup(0).expiryStatus(today)), "future month is UNEXPIRED");
+            check("UNKNOWN".equals(v.getGroup(1).expiryStatus(today)), "NONE is UNKNOWN");
+            check("EXPIRED".equals(new PendingReturn.Group("NO", 1, "PARTIAL", past, "OTHER").expiryStatus(today)), "past month is EXPIRED");
+
+            v.setVisit("V-014", today.toString());
+            String[] lines = v.toLines();
+            check(lines.length == 2 && lines[0].split("\\|", -1).length == 10, "one 10-field line per group");
+            PendingReturn back = PendingReturn.fromLines(lines, lines.length);
+            check(back != null && back.getVisitNo().equals("V-014") && back.getGroupCount() == 2 && back.getLooseNeedles() == 3
+                    && back.getGroup(0).reason.equals("NO_LONGER_NEEDED") && back.getLanguage().equals("bm"), "round trip lost data");
+
+            PendingReturn onlyNeedles = new PendingReturn("en", 4);
+            onlyNeedles.setVisit("V-015", today.toString());
+            String[] nl = onlyNeedles.toLines();
+            check(nl.length == 1 && nl[0].contains("|0|N/A|N/A|N/A|N/A|N/A"), "needle-only visit is one line with groupNo 0");
+            check(PendingReturn.fromLines(nl, 1).isNeedleOnly(), "needle-only visit loads back");
+            check(PendingReturn.fromLines(new String[]{"V-1|2026-01-01|en|0|1|NO|2"}, 1) == null, "short line is rejected");
+
+            expectInvalid(new PendingReturn("en", 0), today, "a visit with nothing in it");
+            expectInvalid(new PendingReturn("en", 101), today, "101 needles");
+            expectInvalid(new PendingReturn("fr", 2), today, "unknown language");
+            PendingReturn big = new PendingReturn("en", 0);
+            big.addGroup(new PendingReturn.Group("NO", 21, "PARTIAL", future, "OTHER"));
+            expectInvalid(big, today, "21 pens in a group");
+            PendingReturn emptyExpired = new PendingReturn("en", 0);
+            emptyExpired.addGroup(new PendingReturn.Group("NO", 1, "EMPTY", "NONE", "EXPIRED"));
+            expectInvalid(emptyExpired, today, "EXPIRED reason on an empty pen");
+            PendingReturn notYet = new PendingReturn("en", 0);
+            notYet.addGroup(new PendingReturn.Group("NO", 1, "UNOPENED", future, "EXPIRED"));
+            try { notYet.validate(today); check(false, "EXPIRED reason with a future date must be refused"); }
+            catch (ValidationException e) { check(e.getMessage().contains("Check the date"), "wrong message: " + e.getMessage()); }
+            PendingReturn sixth = new PendingReturn("en", 0);
+            for (int i = 0; i < 5; i++) sixth.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", future, "OTHER"));
+            boolean refused = false;
+            try { sixth.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", future, "OTHER")); } catch (ValidationException e) { refused = true; }
+            check(refused, "a 6th group must be refused");
+            System.out.println("  --> [PASS] Pending visit rules, expiry status and line format all hold.");
             passed++;
         } catch (Throwable t) {
             System.out.println("  --> [FAIL] Scenario 6 failed: " + t);
             failed++;
         }
 
-        // SCENARIO 8: STAFF QUESTION TRANSLATION REPLY PARSING
-        System.out.println("\n[TEST SCENARIO 8] Translation Reply Parsing (good, markdown, missing line)...");
+        // SCENARIO 7: PENDING VISIT STORE (numbers, limit, earlier days, bad lines, no temp file left)
+        System.out.println("\n[TEST SCENARIO 7] Pending Visit File: numbering, 50 limit, day change, bad lines...");
         try {
-            String[] ok = FollowUpBank.parseTranslations("EN: Any pain?\n**BM:** Ada sakit?\n- ZH: 有疼痛吗？\nTA: வலி உள்ளதா?");
-            assert ok[0].equals("Any pain?") && ok[1].equals("Ada sakit?") && ok[2].startsWith("有") && ok[3].startsWith("வ") : "Reply not parsed";
-            boolean rejected = false;
-            try { FollowUpBank.parseTranslations("EN: Any pain?\nBM: Ada sakit?"); } catch (AIServiceException e) { rejected = true; }
-            assert rejected : "A reply with a missing language must be rejected";
-            System.out.println("  --> [PASS] Translation reply parsed; incomplete reply rejected.");
+            File dir = java.nio.file.Files.createTempDirectory("penreturn-pending").toFile();
+            FileManager fm = new FileManager(dir.getAbsolutePath());
+            java.time.LocalDate today = java.time.LocalDate.now();
+            String day = today.toString();
+            String future = String.format("%04d-%02d", today.plusMonths(6).getYear(), today.plusMonths(6).getMonthValue());
+
+            check(fm.addPending(sampleVisit(future), day).equals("V-001"), "first visit is V-001");
+            check(fm.addPending(sampleVisit(future), day).equals("V-002"), "second visit is V-002");
+            check(fm.addPending(sampleVisit(future), day).equals("V-003"), "third visit is V-003");
+            check(fm.removePending("V-002", day), "cancel V-002");
+            check(fm.addPending(sampleVisit(future), day).equals("V-004"), "a cancelled number is never reused today");
+            int[] n = new int[1];
+            PendingReturn[] list = fm.loadPending(n, day);
+            check(n[0] == 3 && list[0].getVisitNo().equals("V-001") && list[2].getVisitNo().equals("V-004"), "three visits left, oldest first");
+            check(fm.findPending("v-003", day) != null && fm.findPending("V-999", day) == null, "find by number");
+            check(fm.consumePendingGroup("V-003", 0, day), "consume the only group");
+            check(fm.findPending("V-003", day) == null, "a visit with nothing left is deleted");
+            check(!new File(dir, "pending.txt.tmp").exists(), "no temp file may be left behind");
+
+            // earlier day: deleted, and numbers start again at V-001
+            try (PrintWriter pw = new PrintWriter(new FileWriter(new File(dir, "pending.txt")))) {
+                pw.println("COUNTER|2020-01-01|7");
+                pw.println("V-007|2020-01-01|en|0|1|NO|2|PARTIAL|2030-01|OTHER");
+                pw.println("garbage line");
+            }
+            FileManager fm2 = new FileManager(dir.getAbsolutePath());
+            check(fm2.loadPending(n, day).length == 0 && n[0] == 0, "visits from an earlier day are deleted");
+            check(new File(dir, "pending.txt.bak").exists(), "a bad line makes a backup before the first rewrite");
+            check(fm2.addPending(sampleVisit(future), day).equals("V-001"), "numbers restart on a new day");
+
+            // limit of 50 pending visits
+            for (int i = 0; i < 49; i++) fm2.addPending(sampleVisit(future), day);
+            try { fm2.addPending(sampleVisit(future), day); check(false, "the 51st visit must be refused"); }
+            catch (ValidationException e) { check("full".equals(e.getCode()), "code must be full, was " + e.getCode()); }
+            check(fm2.loadPending(n, day).length == 50, "still 50 visits after the refusal");
+
+            // a visit that fails validation is not saved and uses no number
+            try { fm2.addPending(new PendingReturn("en", 0), day); check(false, "empty visit must be refused"); }
+            catch (ValidationException e) { check("validation".equals(e.getCode()), "code must be validation"); }
+            for (File f : dir.listFiles()) f.delete();
+            dir.delete();
+            System.out.println("  --> [PASS] Numbers, limit, day change, backup of bad lines and atomic save all hold.");
             passed++;
         } catch (Throwable t) {
-            System.out.println("  --> [FAIL] Scenario 8 failed: " + t);
+            System.out.println("  --> [FAIL] Scenario 7 failed: " + t);
             failed++;
         }
 
@@ -220,5 +285,25 @@ public class SystemVerificationTest {
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");
+    }
+
+    /** Fails the test even without -ea (unlike assert). */
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what);
+    }
+
+    private static void expectInvalid(PendingReturn p, java.time.LocalDate today, String what) {
+        try {
+            p.validate(today);
+        } catch (ValidationException e) {
+            return;
+        }
+        throw new AssertionError("must be refused: " + what);
+    }
+
+    private static PendingReturn sampleVisit(String futureMonth) throws ValidationException {
+        PendingReturn v = new PendingReturn("en", 0);
+        v.addGroup(new PendingReturn.Group("NO", 2, "PARTIAL", futureMonth, "NO_LONGER_NEEDED"));
+        return v;
     }
 }
