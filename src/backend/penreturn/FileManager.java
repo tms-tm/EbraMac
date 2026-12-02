@@ -660,7 +660,7 @@ public class FileManager {
     }
 
     /** One log line; a "|" or line break in a field would break the pipe-delimited format, so they are replaced. */
-    public void appendAiLog(String timestamp, String slipId, String inputSummary, String reply) throws IOException {
+    public synchronized void appendAiLog(String timestamp, String slipId, String inputSummary, String reply) throws IOException {
         String line = logField(timestamp, " ") + "|" + logField(slipId, " ") + "|" + logField(inputSummary, " ") + "|" + logField(reply, ";;");
         File f = new File(dataDir + "ai_log.txt");
         String old = f.isFile() ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : "";
@@ -772,7 +772,7 @@ public class FileManager {
      * Saves a file into the reports folder and returns its path. An existing file is only replaced when
      * overwrite is true; otherwise a ValidationException with code "exists" is thrown so the UI can ask.
      */
-    public String saveReport(String fileName, String text, boolean overwrite) throws ValidationException, IOException {
+    public synchronized String saveReport(String fileName, String text, boolean overwrite) throws ValidationException, IOException {
         File f = new File(reportsDir + fileName);
         if (!overwrite && f.exists()) throw new ValidationException("exists", f.getPath() + " already exists.");
         new File(reportsDir).mkdirs();

@@ -65,7 +65,7 @@ public class GuiUI {
         int port = 8080;
         try { port = Integer.parseInt(app.getFileManager().getConfig("PWA_PORT", "8080")); } catch (NumberFormatException ignored) { }
         try {
-            server = new PatientServer(app.getFileManager(), port);
+            server = new PatientServer(app, port);
             server.start();
             serverStatus = server.getLanAddress();
         } catch (Exception e) {
@@ -241,6 +241,7 @@ public class GuiUI {
     private void show(String page, PendingReturn fromPending) {
         currentPage = page;
         JComponent body;
+        synchronized (app) { // the web server may be changing the same data; building a page opens no dialog
         switch (page) {
             case "pending": body = pendingPage(); break;
             case "newreturn": body = newReturnPage(fromPending); break;
@@ -255,6 +256,7 @@ public class GuiUI {
             case "ailog": body = aiLogPage(); break;
             case "staff": body = staffPage(); break;
             default: body = systemPage();
+        }
         }
         content.removeAll();
         Ui.tamil(body);
@@ -762,17 +764,24 @@ public class GuiUI {
                                   boolean aiUsed, String incidentNote) {
         boolean walkIn = visit.getVisitNo().isEmpty();
         try {
-            VisitResult res = app.completeVisit(visit, staff, LocalDate.now(), checks, notice, counselled, aiUsed, incidentNote,
-                    plan -> {
-                        StringBuilder sb = new StringBuilder();
-                        for (int i = 0; i < plan.replacements.length; i++) {
-                            VisitPlan.Replacement r = plan.replacements[i];
-                            sb.append("Container ").append(r.oldId != null ? r.oldId : "(none)").append(" can't fit these items. Replace it with ")
-                              .append(r.newId).append(".\n");
-                        }
-                        sb.append("Replace, then complete the visit?");
-                        return JOptionPane.showConfirmDialog(frame, sb.toString(), "Replace container", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION;
-                    });
+            // The web server shares the app's lock, so the confirmer never opens a dialog: a first try is
+            // declined, the question is asked here (no lock held), then the visit is completed with that answer.
+            final VisitPlan[] asked = new VisitPlan[1];
+            String confirmed = null;
+            VisitResult res;
+            while (true) {
+                final String ok = confirmed;
+                try {
+                    res = app.completeVisit(visit, staff, LocalDate.now(), checks, notice, counselled, aiUsed, incidentNote,
+                            plan -> { asked[0] = plan; return replacementText(plan).equals(ok); });
+                    break;
+                } catch (ValidationException ex) {
+                    if (!"replacement_declined".equals(ex.getCode())) throw ex;
+                    confirmed = replacementText(asked[0]);
+                    if (JOptionPane.showConfirmDialog(frame, confirmed, "Replace container", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION
+                            || staff == null) throw ex;
+                }
+            }
             StringBuilder sb = new StringBuilder("Visit completed" + (res.visitNo != null ? " (" + res.visitNo + ")" : "") + ".\n");
             for (int i = 0; i < res.records.length; i++) {
                 ReturnRecord r = res.records[i];
@@ -790,6 +799,16 @@ public class GuiUI {
         } catch (RuntimeException ex) {
             fail("Something went wrong: " + ex.getMessage() + "\nCheck the returns list before trying again.");
         }
+    }
+
+    private static String replacementText(VisitPlan plan) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < plan.replacements.length; i++) {
+            VisitPlan.Replacement r = plan.replacements[i];
+            sb.append("Container ").append(r.oldId != null ? r.oldId : "(none)").append(" can't fit these items. Replace it with ")
+              .append(r.newId).append(".\n");
+        }
+        return sb.append("Replace, then complete the visit?").toString();
     }
 
     // =====================================================================

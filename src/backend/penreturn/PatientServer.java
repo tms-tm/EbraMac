@@ -24,7 +24,7 @@ import java.time.format.DateTimeFormatter;
  *   POST /api/visits     -> a patient's pending visit (JSON), answers {"ok":true,"visitNo":"V-014"}
  *   GET  /api/placard    -> the patient placard text for one language
  *
- * The staff routes are added with the rest of the web API (docs/superpowers/specs/2026-12-01-api-contract.md).
+ * The staff routes under /api/staff/ are in StaffApi (reference: docs/STAFF_API.md).
  * Contains no System.out calls; the caller decides how to report the address.
  * Run on its own with:  java -cp bin penreturn.PatientServer
  */
@@ -32,13 +32,16 @@ public class PatientServer {
     private static final int MAX_BODY = 8 * 1024;
     private java.util.concurrent.ExecutorService pool;
 
+    private final PenReturnApp app;
     private final FileManager fileManager;
     private final File webRoot;
     private final int port;
     private HttpServer server;
 
-    public PatientServer(FileManager fileManager, int port) {
-        this.fileManager = fileManager;
+    /** The app is shared with the caller (the staff window), so both see the same state. */
+    public PatientServer(PenReturnApp app, int port) {
+        this.app = app;
+        this.fileManager = app.getFileManager();
         this.port = port;
         File w = new File("src" + File.separator + "frontend" + File.separator + "patient");
         if (!w.isDirectory()) w = new File(".." + File.separator + "src" + File.separator + "frontend" + File.separator + "patient");
@@ -53,6 +56,7 @@ public class PatientServer {
         server.createContext("/api/state", this::handleState);
         server.createContext("/api/visits", this::handleVisits);
         server.createContext("/api/placard", this::handlePlacard);
+        server.createContext("/api/staff/", new StaffApi(app, this)::handle);
         server.createContext("/", this::handleStatic);
         server.start();
     }
@@ -116,7 +120,7 @@ public class PatientServer {
      * port (stops DNS tricks), and a browser Origin, when sent, must be the same (stops other websites
      * from posting to us). Answers 403 and returns false otherwise.
      */
-    private boolean localOnly(HttpExchange ex) throws IOException {
+    boolean localOnly(HttpExchange ex) throws IOException {
         int p = getPort();
         String host = ex.getRequestHeaders().getFirst("Host");
         String origin = ex.getRequestHeaders().getFirst("Origin");
@@ -127,12 +131,15 @@ public class PatientServer {
         return false;
     }
 
-    private static String errorJson(String code, String message) {
+    static String errorJson(String code, String message) {
         return "{\"ok\":false,\"error\":\"" + AIHelper.escapeJson(code) + "\",\"message\":\"" + AIHelper.escapeJson(message) + "\"}";
     }
 
-    private static int statusFor(String code) {
-        if ("full".equals(code)) return 409;
+    static int statusFor(String code) {
+        if ("full".equals(code) || "exists".equals(code)) return 409;
+        if ("forbidden".equals(code)) return 403;
+        if ("unauthorized".equals(code) || "login_failed".equals(code)) return 401;
+        if ("not_found".equals(code)) return 404;
         if ("server".equals(code)) return 500;
         return 400;
     }
@@ -187,25 +194,7 @@ public class PatientServer {
             if (body == null) { sendJson(ex, 413, errorJson("validation", "Request too large.")); return; }
             Json root = Json.parse(body);
             if (!root.isObject()) throw new ValidationException("Bad request.");
-            int loose = wholeNumber(root, "looseNeedles", "Needles must be 0 to 100.");
-            PendingReturn p = new PendingReturn(root.str("language", ""), loose);
-            Json groups = root.get("groups");
-            if (root.get("needleOnly") != null && !root.get("needleOnly").isBool()) {
-                throw new ValidationException("Needles only must be true or false.");
-            }
-            boolean needleOnly = root.bool("needleOnly", false);
-            if (groups != null && !groups.isArray()) throw new ValidationException("Bad request.");
-            int count = groups == null ? 0 : groups.size();
-            if (needleOnly && count > 0) throw new ValidationException("A needles-only visit has no pens.");
-            if (!needleOnly && count == 0 && loose < 1) {
-                throw new ValidationException("Enter the needles or the pens you are returning.");
-            }
-            for (int i = 0; i < count; i++) {
-                Json g = groups.at(i);
-                if (g == null || !g.isObject()) throw new ValidationException("Bad request.");
-                p.addGroup(new PendingReturn.Group(g.str("needle", ""), wholeNumber(g, "penCount", "Pens in a group must be 1 to 20."), g.str("condition", ""),
-                        g.str("expiryMonth", ""), g.str("reason", "")));
-            }
+            PendingReturn p = parseVisit(root, "");
             if (!contains(checkedLanguages(), checkedLanguages().length, p.getLanguage())) {
                 throw new ValidationException("Language not available.");
             }
@@ -223,6 +212,30 @@ public class PatientServer {
 
     // ---- small helpers ----
 
+    /** A visit in the JSON shape the patient page sends (also used for the staff's corrections and walk-ins). */
+    static PendingReturn parseVisit(Json root, String defaultLanguage) throws ValidationException {
+        int loose = wholeNumber(root, "looseNeedles", "Needles must be 0 to 100.");
+        PendingReturn p = new PendingReturn(root.str("language", defaultLanguage), loose);
+        Json groups = root.get("groups");
+        if (root.get("needleOnly") != null && !root.get("needleOnly").isBool()) {
+            throw new ValidationException("Needles only must be true or false.");
+        }
+        boolean needleOnly = root.bool("needleOnly", false);
+        if (groups != null && !groups.isArray()) throw new ValidationException("Bad request.");
+        int count = groups == null ? 0 : groups.size();
+        if (needleOnly && count > 0) throw new ValidationException("A needles-only visit has no pens.");
+        if (!needleOnly && count == 0 && loose < 1) {
+            throw new ValidationException("Enter the needles or the pens you are returning.");
+        }
+        for (int i = 0; i < count; i++) {
+            Json g = groups.at(i);
+            if (g == null || !g.isObject()) throw new ValidationException("Bad request.");
+            p.addGroup(new PendingReturn.Group(g.str("needle", ""), wholeNumber(g, "penCount", "Pens in a group must be 1 to 20."), g.str("condition", ""),
+                    g.str("expiryMonth", ""), g.str("reason", "")));
+        }
+        return p;
+    }
+
     /** Whole-number member; 0 if missing, but a member that is present and not a usable whole number is refused. */
     private static int wholeNumber(Json o, String key, String message) throws ValidationException {
         int v = o.integer(key, Integer.MIN_VALUE);
@@ -231,7 +244,7 @@ public class PatientServer {
     }
 
     /** Reads a form-urlencoded value (or a query string value) without any Map: scans for key=. */
-    private static String param(String body, String key) {
+    static String param(String body, String key) {
         String[] pairs = body.split("&");
         for (int i = 0; i < pairs.length; i++) {
             int eq = pairs[i].indexOf('=');
@@ -246,7 +259,7 @@ public class PatientServer {
     }
 
     /** Reads the request body; null if it is longer than 8 KB. */
-    private static String readBody(InputStream in) throws IOException {
+    static String readBody(InputStream in) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[1024];
         int n;
@@ -257,7 +270,7 @@ public class PatientServer {
         return out.toString("UTF-8");
     }
 
-    private static void sendJson(HttpExchange ex, int code, String json) throws IOException {
+    static void sendJson(HttpExchange ex, int code, String json) throws IOException {
         byte[] b = json.getBytes("UTF-8");
         ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         ex.getResponseHeaders().set("Cache-Control", "no-store");
@@ -349,10 +362,11 @@ public class PatientServer {
 
     /** Standalone launcher for running only the patient web app. */
     public static void main(String[] args) throws IOException {
-        FileManager fm = new FileManager();
+        PenReturnApp app = new PenReturnApp();
+        FileManager fm = app.getFileManager();
         int port = 8080;
         try { port = Integer.parseInt(fm.getConfig("PWA_PORT", "8080")); } catch (NumberFormatException ignored) { }
-        PatientServer s = new PatientServer(fm, port);
+        PatientServer s = new PatientServer(app, port);
         s.start();
         System.out.println("Patient screen running at " + s.getLanAddress() + ". Press Ctrl+C to stop.");
     }

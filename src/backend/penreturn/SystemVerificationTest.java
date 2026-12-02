@@ -368,7 +368,7 @@ public class SystemVerificationTest {
                 pw.println("Return pens to the pharmacist \u4e2d\u6587");
             }
             FileManager fm = new FileManager(dir11.getAbsolutePath());
-            srv = new PatientServer(fm, 0);
+            srv = new PatientServer(new PenReturnApp(fm), 0);
             srv.start();
             final int port = srv.getPort();
             java.net.http.HttpClient c = java.net.http.HttpClient.newHttpClient();
@@ -1868,6 +1868,236 @@ public class SystemVerificationTest {
         }
 
 
+        // SCENARIO 30: STAFF HTTP API (spec 4.3-4.6; a real server, a temporary folder, a fake clock)
+        System.out.println("\n[TEST SCENARIO 30] Staff HTTP API: login lock, session, roles, full flow, local-only guard...");
+        PatientServer srv30 = null;
+        com.sun.net.httpserver.HttpServer ai30 = null;
+        File dir30 = null;
+        try {
+            dir30 = java.nio.file.Files.createTempDirectory("penreturn-staffapi").toFile();
+            java.util.concurrent.atomic.AtomicBoolean aiUp = new java.util.concurrent.atomic.AtomicBoolean(false);
+            ai30 = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+            ai30.createContext("/", ex -> {
+                ex.getRequestBody().readAllBytes();
+                byte[] out = ("{\"choices\":[{\"message\":{\"content\":\"1. How was the pen stored at home?\\n2. What made you bring it back today?"
+                        + "\\n3. Do you have questions for your pharmacist?\"}}]}").getBytes("UTF-8");
+                ex.sendResponseHeaders(aiUp.get() ? 200 : 500, out.length);
+                ex.getResponseBody().write(out);
+                ex.close();
+            });
+            ai30.start();
+            writeLines(new File(dir30, "config.txt"), "API_KEY=sk-secret-value-123", "API_URL=http://127.0.0.1:" + ai30.getAddress().getPort() + "/ai", "BRANCH_ID=B101");
+            writeLines(new File(dir30, "users.txt"), "S101|Pat|PHARMACIST|7391|ACTIVE", "M201|Mo|MANAGER|8264|ACTIVE",
+                    "A301|Ada|ADMIN|9157|ACTIVE", "S102|Sam|PHARMACIST|6043|ACTIVE");
+            writeLines(new File(dir30, "containers.txt"), "SC-B101-01|SHARPS|150|149|ACTIVE|-", "PC-B101-01|PENBODY|100|0|ACTIVE|-");
+            PenReturnApp app = new PenReturnApp(new FileManager(dir30.getAbsolutePath()));
+            java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong(1_000_000L);
+            app.clock = now::get;
+            srv30 = new PatientServer(app, 0);
+            srv30.start();
+            final int port = srv30.getPort();
+            java.net.http.HttpClient c = java.net.http.HttpClient.newHttpClient();
+            java.time.LocalDate today = java.time.LocalDate.now();
+            String future = String.format("%04d-%02d", today.plusMonths(6).getYear(), today.plusMonths(6).getMonthValue());
+            String pens = "{\"language\":\"en\",\"looseNeedles\":2,\"groups\":[{\"needle\":\"NO\",\"penCount\":2,\"condition\":\"PARTIAL\",\"expiryMonth\":\""
+                    + future + "\",\"reason\":\"NO_LONGER_NEEDED\"}]}";
+            String ticks = "\"checks\":{\"needlesRemoved\":true,\"needlesInSharps\":true,\"penBodiesBagged\":true,\"visualInspection\":true}";
+
+            // login: three wrong tries lock the account for 60 s; every failure reads the same
+            String denied401 = "401 {\"ok\":false,\"error\":\"login_failed\",\"message\":\"Login failed\"}";
+            for (int i = 0; i < 3; i++) check(api(c, port, "login", null, "{\"staffId\":\"S102\",\"pin\":\"0000\"}").equals(denied401), "wrong PIN " + i);
+            check(api(c, port, "login", null, "{\"staffId\":\"S102\",\"pin\":\"6043\"}").equals(denied401), "locked: the right PIN fails too");
+            now.addAndGet(59_999);
+            check(api(c, port, "login", null, "{\"staffId\":\"S102\",\"pin\":\"6043\"}").equals(denied401), "still locked at 59.999 s");
+            check(api(c, port, "login", null, "{\"staffId\":\"NOBODY\",\"pin\":\"6043\"}").equals(denied401), "unknown ID reads the same");
+            now.addAndGet(1);
+            String in = api(c, port, "login", null, "{\"staffId\":\"S102\",\"pin\":\"6043\"}");
+            check(in.startsWith("200") && !in.contains("6043") && !in.toLowerCase().contains("\"pin\""), "unlocked after 60 s, no PIN in the answer: " + in);
+            String first = tokenOf(in);
+
+            // 401 without, with a bad and with an expired token
+            check(api(c, port, "dashboard", null, null).startsWith("401"), "no token");
+            check(api(c, port, "dashboard", "nonsense", null).startsWith("401"), "bad token");
+            check(api(c, port, "dashboard", first, null).startsWith("200"), "good token");
+            now.addAndGet(299_999);
+            check(api(c, port, "dashboard", first, null).startsWith("200"), "just under 5 minutes idle");
+            now.addAndGet(299_999);
+            check(api(c, port, "dashboard", first, null).startsWith("200"), "each request restarts the idle time");
+            now.addAndGet(300_000);
+            check(api(c, port, "dashboard", first, null).startsWith("401"), "5 minutes idle ends the session");
+
+            // a second login replaces the first
+            String a = tokenOf(api(c, port, "login", null, "{\"staffId\":\"S102\",\"pin\":\"6043\"}"));
+            String ph = tokenOf(api(c, port, "login", null, "{\"staffId\":\"S101\",\"pin\":\"7391\"}"));
+            check(!a.equals(ph) && api(c, port, "dashboard", a, null).startsWith("401"), "the first token is dead");
+            check(api(c, port, "dashboard", ph, null).startsWith("200"), "the second works");
+
+            // patient submits, pharmacist previews and completes
+            check(httpCall(c, port, "POST", "/api/visits", pens, "application/json", null).contains("V-001"), "patient submits");
+            String list = api(c, port, "visits", ph, null);
+            check(list.startsWith("200") && list.contains("\"visitNo\":\"V-001\""), "pending list: " + list);
+            check(api(c, port, "visits/V-001", ph, null).contains("\"penCount\":2"), "pending detail");
+            check(api(c, port, "visits/V-999", ph, null).contains("No pending visit found."), "unknown visit");
+            String plan = api(c, port, "visits/V-001/preview", ph, "{}");
+            check(plan.startsWith("200") && plan.contains("\"confirmReplace\":[\"SC-B101-02\"]") && plan.contains("PEN BODY bin")
+                    && plan.contains("\"needlesRemoved\":true"), "preview: " + plan);
+
+            String before = dirSnapshot(dir30);
+            String noTick = api(c, port, "visits/V-001/complete", ph, "{\"counselled\":false,\"confirmReplace\":[\"SC-B101-02\"]}");
+            check(noTick.startsWith("400") && noTick.contains("\"error\":\"safety\""), "missing ticks: " + noTick);
+            String need = api(c, port, "visits/V-001/complete", ph, "{" + ticks + ",\"counselled\":false}");
+            check(need.startsWith("409") && need.contains("needs_replacement") && need.contains("\"confirmReplace\":[\"SC-B101-02\"]"), "needs replacement: " + need);
+            check(api(c, port, "visits/V-001/complete", ph, "{" + ticks + ",\"counselled\":false,\"confirmReplace\":[\"SC-B101-01\"]}").startsWith("409"), "wrong id confirmed");
+            check(before.equals(dirSnapshot(dir30)) && app.getReturnCount() == 0, "nothing saved by refused completions");
+            String done = api(c, port, "visits/V-001/complete", ph, "{" + ticks + ",\"counselled\":false,\"confirmReplace\":[\"SC-B101-02\"]}");
+            check(done.startsWith("200") && done.contains("B101-RET-0001"), "completed: " + done);
+            PenReturnApp reload = new PenReturnApp(new FileManager(dir30.getAbsolutePath()));
+            check(reload.getReturnCount() == 1 && reload.findContainer("SC-B101-02").getCurrentCount() == 2
+                    && reload.findContainer("SC-B101-01").getStatus().equals("SEALED"), "reload shows the record and bins");
+            check(api(c, port, "visits", ph, null).contains("\"visits\":[]"), "no longer pending");
+
+            // counselling falls back to the checklist and is logged; walk-in; cancel
+            String ask = api(c, port, "counselling/questions", ph, "{\"visit\":" + pens + "}");
+            check(ask.startsWith("200") && ask.contains("\"source\":\"checklist\"") && !ask.contains("sk-secret"), "counselling: " + ask);
+            // only checked codes and real visit numbers reach the AI and its log
+            byte[] logBefore = bytes(dir30, "ai_log.txt");
+            String[] badAsk = {"{\"visit\":" + pens.replace("NO_LONGER_NEEDED", "my IC is 900101145678") + "}",
+                    "{\"visit\":" + pens.replace(future, "900101145678") + "}",
+                    "{\"visitNo\":\"900101145678\",\"visit\":" + pens + "}", "{\"visitNo\":\"900101145678\"}"};
+            for (int i = 0; i < badAsk.length; i++) {
+                String r = api(c, port, "counselling/questions", ph, badAsk[i]);
+                check(r.startsWith("400"), "bad counselling input " + i + ": " + r);
+            }
+            check(java.util.Arrays.equals(logBefore, bytes(dir30, "ai_log.txt")), "refused counselling logs nothing");
+
+            // the client's AI flag counts only after the AI really answered for that visit
+            String claimed = "{\"visit\":" + pens + "," + ticks + ",\"counselled\":true,\"aiQuestionsShown\":true}";
+            String walk = api(c, port, "walkin/complete", ph, claimed);
+            check(walk.startsWith("200") && walk.contains("\"visitNo\":\"V-002\"") && walk.contains("B101-RET-0002")
+                    && walk.contains("\"aiUsed\":false"), "walk-in without a successful AI call: " + walk);
+            aiUp.set(true);
+            String good = api(c, port, "counselling/questions", ph, "{\"visit\":" + pens + "}");
+            check(good.startsWith("200") && good.contains("\"source\":\"ai\""), "AI answers: " + good);
+            check(httpCall(c, port, "POST", "/api/visits", pens, "application/json", null).contains("V-003"), "a patient meanwhile");
+            check(api(c, port, "visits/V-003/complete", ph, "{" + ticks + ",\"counselled\":true,\"aiQuestionsShown\":true}")
+                    .contains("\"aiUsed\":false"), "the walk-in's questions do not count for another visit");
+            check(api(c, port, "walkin/complete", ph, claimed).contains("\"aiUsed\":true"), "AI questions then complete: Y");
+            check(api(c, port, "walkin/complete", ph, claimed).contains("\"aiUsed\":false"), "used up by the completion");
+            check(api(c, port, "counselling/questions", ph, "{\"visit\":" + pens + "}").contains("\"source\":\"ai\""), "AI again");
+            api(c, port, "logout", null, "{}");
+            ph = tokenOf(api(c, port, "login", null, "{\"staffId\":\"S101\",\"pin\":\"7391\"}"));
+            check(api(c, port, "walkin/complete", ph, claimed).contains("\"aiUsed\":false"), "forgotten after logout");
+            check(httpCall(c, port, "POST", "/api/visits", pens, "application/json", null).contains("V-007"), "another patient");
+            check(api(c, port, "visits/V-007/cancel", ph, "{}").startsWith("200") && api(c, port, "visits/V-007", ph, null).startsWith("400"), "cancelled");
+
+            // search, detail, void, seal
+            String found = api(c, port, "returns?slip=1&page=1", ph, null);
+            check(found.startsWith("200") && found.contains("\"total\":1") && found.contains("B101-RET-0001"), "search: " + found);
+            check(api(c, port, "returns/B101-RET-0001", ph, null).contains("\"wastageCategory\":\"PREVENTABLE\""), "detail");
+            check(api(c, port, "returns/B101-RET-0001/void", ph, "{\"cause\":\"DUPLICATE\"}").contains("\"action\":\"VOIDED\""), "void");
+            check(api(c, port, "returns/B101-RET-0001/void", ph, "{\"cause\":\"DUPLICATE\"}").startsWith("400"), "void twice");
+            String seal = api(c, port, "containers/SC-B101-02/seal", ph, "{}");
+            check(seal.startsWith("200") && seal.contains("\"id\":\"SC-B101-03\""), "seal: " + seal);
+            check(api(c, port, "containers/SC-B101-03/seal", ph, "{}").startsWith("400"), "an empty bin is not sealed");
+            check(api(c, port, "containers", ph, null).contains("\"status\":\"SEALED\""), "containers list");
+
+            // a pharmacist may not do manager or administrator work
+            check(httpCall(c, port, "POST", "/api/visits", pens, "application/json", null).startsWith("200"), "one waiting again");
+            before = dirSnapshot(dir30);
+            String[][] notPharmacist = {{"pickups", "{\"containerIds\":[\"SC-B101-01\"],\"contractor\":\"Co\"}"}, {"reports/monthly", "{}"}, {"reports/export", "{}"},
+                    {"users", "{\"name\":\"Zed Zed\",\"role\":\"ADMIN\",\"pin\":\"1212\",\"pinAgain\":\"1212\"}"}, {"users/S102/deactivate", "{}"},
+                    {"users", null}, {"kpis", null}, {"config", null}, {"ai-log", null}, {"integrity", null}, {"pickups", null}, {"contractors", null}};
+            for (int i = 0; i < notPharmacist.length; i++) {
+                String r = api(c, port, notPharmacist[i][0], ph, notPharmacist[i][1]);
+                check(r.startsWith("403") && r.contains("\"error\":\"forbidden\""), "pharmacist refused " + notPharmacist[i][0] + ": " + r);
+            }
+            check(before.equals(dirSnapshot(dir30)), "refused actions leave every file byte-identical");
+
+            // manager
+            String mg = tokenOf(api(c, port, "login", null, "{\"staffId\":\"M201\",\"pin\":\"8264\"}"));
+            String dash = api(c, port, "dashboard", mg, null);
+            check(dash.startsWith("200") && !dash.contains("\"pending\""), "manager dashboard has containers only: " + dash);
+            before = dirSnapshot(dir30);
+            String[][] notManager = {{"visits", null}, {"visits/V-008", null}, {"visits/V-008/complete", "{" + ticks + ",\"counselled\":false}"},
+                    {"visits/V-008/cancel", "{}"}, {"walkin/complete", "{\"visit\":" + pens + "," + ticks + ",\"counselled\":false}"},
+                    {"counselling/questions", "{\"visit\":" + pens + "}"}, {"returns/B101-RET-0002/void", "{\"cause\":\"OTHER\"}"}, {"users", null}};
+            for (int i = 0; i < notManager.length; i++) {
+                String r = api(c, port, notManager[i][0], mg, notManager[i][1]);
+                check(r.startsWith("403"), "manager refused " + notManager[i][0] + ": " + r);
+            }
+            check(before.equals(dirSnapshot(dir30)), "manager refusals leave files byte-identical");
+            check(api(c, port, "pickups", mg, "{\"containerIds\":\"SC-B101-01\",\"contractor\":\"Co\"}").startsWith("400"), "containerIds must be a list");
+            String pick = api(c, port, "pickups", mg, "{\"containerIds\":[\"SC-B101-01\",\"SC-B101-02\"],\"contractor\":\"Green Co\"}");
+            check(pick.startsWith("200") && pick.contains("\"manifestId\":\"B101-MAN-0001\""), "pickup: " + pick);
+            check(api(c, port, "pickups", mg, null).contains("\"contractor\":\"Green Co\""), "history");
+            check(api(c, port, "pickups/B101-MAN-0001", mg, null).contains("CONSIGNMENT"), "manifest text");
+            check(api(c, port, "contractors", mg, null).contains("[\"Green Co\"]"), "contractors");
+            String[] reports = {"reports/monthly", "reports/export", "reports/consolidate"};
+            for (int i = 0; i < reports.length; i++) {
+                check(api(c, port, reports[i], mg, "{}").startsWith("200"), reports[i] + " saved");
+                String again = api(c, port, reports[i], mg, "{}");
+                check(again.startsWith("409") && again.contains("\"error\":\"exists\"") && again.contains("\"text\":"), reports[i] + " exists: " + again);
+                check(api(c, port, reports[i], mg, "{\"overwrite\":true}").startsWith("200"), reports[i] + " overwritten");
+            }
+            check(api(c, port, "reports/imports", mg, null).contains("\"files\":[]"), "import names");
+            check(api(c, port, "returns", mg, null).contains("\"total\":6"), "manager searches");
+
+            // administrator
+            String ad = tokenOf(api(c, port, "login", null, "{\"staffId\":\"A301\",\"pin\":\"9157\"}"));
+            check(api(c, port, "dashboard", ad, null).startsWith("403") && api(c, port, "returns", ad, null).startsWith("403")
+                    && api(c, port, "containers/SC-B101-03/seal", ad, "{}").startsWith("403"), "admin has no returns or containers");
+            String added = api(c, port, "users", ad, "{\"name\":\"Nia New\",\"role\":\"PHARMACIST\",\"pin\":\"5820\",\"pinAgain\":\"5820\"}");
+            check(added.startsWith("200") && added.contains("\"staffId\":\"S103\""), "add staff: " + added);
+            String users = api(c, port, "users", ad, null);
+            check(users.contains("Nia New") && !users.contains("5820") && !users.contains("7391") && !users.contains("9157"), "no PINs listed: " + users);
+            check(api(c, port, "users/S103/deactivate", ad, "{}").startsWith("200") && api(c, port, "users/S103/reactivate", ad, "{}").startsWith("200"), "off and on");
+            check(api(c, port, "users/S103/reset-pin", ad, "{\"pin\":\"4176\",\"pinAgain\":\"4176\"}").startsWith("200"), "reset PIN");
+            check(api(c, port, "users/A301/deactivate", ad, "{}").startsWith("400"), "not yourself");
+            String cfg = api(c, port, "config", ad, null);
+            check(cfg.startsWith("200") && cfg.contains("\"key\":\"API_KEY\",\"value\":\"(hidden)\"") && !cfg.contains("sk-s"), "key hidden: " + cfg);
+            String log = api(c, port, "ai-log?page=1", ad, null);
+            check(log.startsWith("200") && log.contains("FAILED:") && log.contains("-WALKIN"), "AI log: " + log);
+            String kpi = api(c, port, "kpis", ad, null);
+            check(kpi.contains("\"records\":5,") && kpi.contains("\"aiReplies\":2") && kpi.contains("\"voided\":1") && kpi.contains("\"aiFailures\":1") && kpi.contains("\"pendingVisits\":1"), "KPIs: " + kpi);
+            check(api(c, port, "integrity", ad, null).contains("{\"file\":\"returns.txt\",\"valid\":6,\"skipped\":0}"), "integrity");
+            check(api(c, port, "nothing", ad, null).startsWith("404"), "unknown route");
+
+            // local-only guard, JSON-only POST, size cap
+            check(httpCall(c, port, "POST", "/api/staff/logout", "{}", "text/plain", null).startsWith("415"), "non-JSON POST");
+            check(httpCall(c, port, "POST", "/api/staff/logout", "{}", "application/json", "http://evil.example").startsWith("403"), "foreign Origin");
+            check(api(c, port, "login", null, "{\"pad\":\"" + "x".repeat(9000) + "\"}").startsWith("413"), "body over 8 KB");
+            String raw;
+            try (java.net.Socket sock = new java.net.Socket("127.0.0.1", port)) {
+                sock.getOutputStream().write(("GET /api/staff/users HTTP/1.1\r\nHost: evil.example\r\nAuthorization: Bearer " + ad + "\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+                raw = new java.io.BufferedReader(new java.io.InputStreamReader(sock.getInputStream(), "UTF-8")).readLine();
+            }
+            check(raw != null && raw.contains(" 403 "), "wrong Host: " + raw);
+            java.net.http.HttpResponse<String> foreign = c.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + "/api/staff/users"))
+                    .header("Authorization", "Bearer " + ad).header("Origin", "http://evil.example").build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+            check(foreign.statusCode() == 403 && !foreign.body().contains("Nia New"), "foreign Origin on an authenticated GET: " + foreign.body());
+            check(api(c, port, "users", ad, null).startsWith("200"), "refused requests did not end the session");
+
+            // logout without a token (patient start page) ends the session
+            check(api(c, port, "logout", null, "{}").startsWith("200") && api(c, port, "users", ad, null).startsWith("401"), "logged out");
+            check(api(c, port, "nothing", null, null).startsWith("401"), "an unknown route without a token");
+
+            // deactivated while signed in (here from the staff window's side)
+            String sam = tokenOf(api(c, port, "login", null, "{\"staffId\":\"S102\",\"pin\":\"6043\"}"));
+            check(api(c, port, "dashboard", sam, null).startsWith("200"), "signed in");
+            app.setStaffActive(app.login("A301", "9157"), "S102", false);
+            check(api(c, port, "dashboard", sam, null).startsWith("401"), "a deactivated account loses its session");
+            System.out.println("  --> [PASS] Staff routes log in, lock, expire, enforce roles and carry a visit through to the files.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 30 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            if (srv30 != null) srv30.stop();
+            if (ai30 != null) ai30.stop(0);
+            rmTree(dir30);
+        }
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");
@@ -1993,6 +2223,21 @@ public class SystemVerificationTest {
         PendingReturn v = new PendingReturn("en", 0);
         v.addGroup(new PendingReturn.Group("NO", 2, "PARTIAL", futureMonth, "NO_LONGER_NEEDED"));
         return v;
+    }
+
+    /** A staff route: POST when there is a body, else GET; token may be null. Returns "<status> <body>". */
+    private static String api(java.net.http.HttpClient c, int port, String route, String token, String body) throws Exception {
+        java.net.http.HttpRequest.Builder b = java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + "/api/staff/" + route));
+        if (token != null) b.header("Authorization", "Bearer " + token);
+        if (body != null) b.header("Content-Type", "application/json").POST(java.net.http.HttpRequest.BodyPublishers.ofString(body));
+        java.net.http.HttpResponse<String> r = c.send(b.build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+        return r.statusCode() + " " + r.body();
+    }
+
+    private static String tokenOf(String reply) {
+        int at = reply.indexOf("\"token\":\"");
+        check(at > 0, "no token in: " + reply);
+        return reply.substring(at + 9, reply.indexOf('"', at + 9));
     }
 
     /** One HTTP call to our own server. Returns "<status> <body>". */

@@ -12,6 +12,10 @@ import java.time.format.DateTimeFormatter;
  * Implements strict Architecture Rule:
  * Contains ZERO Scanner and ZERO System.out calls (Logic/UI separation rule).
  * All UI interaction occurs within ConsoleUI and its presentation helpers.
+ *
+ * One instance is shared by the Swing window and the HTTP server threads: its methods are synchronized on
+ * the instance (the AI calls are not, so a slow reply never blocks the others). Never hold that lock across
+ * a dialog: while the web server runs, a ReplacementConfirmer must answer from what it already knows.
  */
 public class PenReturnApp {
     // Fixed maximum for each plain-array store; adding past it throws ContainerFullException.
@@ -135,7 +139,7 @@ public class PenReturnApp {
     // ARRAY GROWTH HELPERS (MANUAL COPY LOOPS - NO COLLECTIONS)
     // =========================================================================
 
-    public void addReturn(ReturnRecord record) throws ContainerFullException {
+    public synchronized void addReturn(ReturnRecord record) throws ContainerFullException {
         if (returnCount >= MAX_RETURNS) throw new ContainerFullException("returns", MAX_RETURNS);
         if (returnCount == returns.length) {
             ReturnRecord[] newArr = new ReturnRecord[Math.min(returns.length * 2, MAX_RETURNS)];
@@ -145,7 +149,7 @@ public class PenReturnApp {
         returns[returnCount++] = record;
     }
 
-    public void addContainer(CollectionContainer container) throws ContainerFullException {
+    public synchronized void addContainer(CollectionContainer container) throws ContainerFullException {
         if (containerCount >= MAX_CONTAINERS) throw new ContainerFullException("containers", MAX_CONTAINERS);
         if (containerCount == containers.length) {
             CollectionContainer[] newArr = new CollectionContainer[Math.min(containers.length * 2, MAX_CONTAINERS)];
@@ -155,7 +159,7 @@ public class PenReturnApp {
         containers[containerCount++] = container;
     }
 
-    public void addPickup(PickupRecord record) throws ContainerFullException {
+    public synchronized void addPickup(PickupRecord record) throws ContainerFullException {
         if (pickupCount >= MAX_PICKUPS) throw new ContainerFullException("pickups", MAX_PICKUPS);
         if (pickupCount == pickups.length) {
             PickupRecord[] newArr = new PickupRecord[Math.min(pickups.length * 2, MAX_PICKUPS)];
@@ -165,7 +169,7 @@ public class PenReturnApp {
         pickups[pickupCount++] = record;
     }
 
-    public void addIncident(IncidentRecord record) throws ContainerFullException {
+    public synchronized void addIncident(IncidentRecord record) throws ContainerFullException {
         if (incidentCount >= MAX_INCIDENTS) throw new ContainerFullException("incidents", MAX_INCIDENTS);
         if (incidentCount == incidents.length) {
             IncidentRecord[] newArr = new IncidentRecord[Math.min(incidents.length * 2, MAX_INCIDENTS)];
@@ -218,7 +222,7 @@ public class PenReturnApp {
     /** Refuses with nothing changed unless this active staff member's role may do the action (see Staff.menuItems). */
     private static void require(Staff staff, String action) throws ValidationException {
         if (staff == null || !staff.isActive() || !staff.can(action))
-            throw new ValidationException("Your role is not allowed to do this.");
+            throw new ValidationException("forbidden", "Your role is not allowed to do this.");
     }
 
     // =========================================================================
@@ -226,7 +230,7 @@ public class PenReturnApp {
     // =========================================================================
 
     /** One row per account: id, name, role, status. Never the PIN. */
-    public String[][] staffRows(Staff admin) throws ValidationException {
+    public synchronized String[][] staffRows(Staff admin) throws ValidationException {
         require(admin, "staff");
         String[][] rows = new String[staffCount][];
         for (int i = 0; i < staffCount; i++) rows[i] = new String[]{staffList[i].getStaffId(), staffList[i].getName(), staffList[i].getRole(), staffList[i].getStatus()};
@@ -256,7 +260,7 @@ public class PenReturnApp {
      * of that letter + 1 (first ones S101, M201, A301, as in the demo data). Maximum 50 accounts ("full").
      * Saved at once; if the save fails the account is removed again and the IOException is thrown.
      */
-    public Staff addStaff(Staff admin, String name, String role, String pin1, String pin2) throws ValidationException, IOException {
+    public synchronized Staff addStaff(Staff admin, String name, String role, String pin1, String pin2) throws ValidationException, IOException {
         require(admin, "staff");
         requireUsersComplete();
         String n = name == null ? "" : name.trim();
@@ -294,7 +298,7 @@ public class PenReturnApp {
      * Deactivates (active=false) or reactivates an account. Never yourself, and at least one ACTIVE
      * administrator must remain. Accounts are never deleted. Saved at once; a failed save puts the status back.
      */
-    public void setStaffActive(Staff admin, String staffId, boolean active) throws ValidationException, IOException {
+    public synchronized void setStaffActive(Staff admin, String staffId, boolean active) throws ValidationException, IOException {
         require(admin, "staff");
         requireUsersComplete();
         Staff s = staffById(staffId);
@@ -320,7 +324,7 @@ public class PenReturnApp {
      * Sets a new PIN (4 digits entered twice) for another account. Staff cannot change their own PIN and
      * there is no such method for them; an administrator resetting their own PIN is refused too.
      */
-    public void resetPin(Staff admin, String staffId, String pin1, String pin2) throws ValidationException, IOException {
+    public synchronized void resetPin(Staff admin, String staffId, String pin1, String pin2) throws ValidationException, IOException {
         require(admin, "staff");
         requireUsersComplete();
         Staff s = staffById(staffId);
@@ -347,14 +351,14 @@ public class PenReturnApp {
     }
 
     // Next id = highest number in use + 1, so a deleted or reloaded record never lets an id be reused.
-    public String generateSlipId() {
+    public synchronized String generateSlipId() {
         String prefix = branchId + "-RET-";
         int max = 0;
         for (int i = 0; i < returnCount; i++) max = Math.max(max, suffixOf(returns[i].getSlipId(), prefix));
         return String.format("%s%04d", prefix, max + 1);
     }
 
-    public String generateManifestId() {
+    public synchronized String generateManifestId() {
         String prefix = branchId + "-MAN-";
         int max = 0;
         for (int i = 0; i < pickupCount; i++) max = Math.max(max, suffixOf(pickups[i].getManifestId(), prefix));
@@ -367,7 +371,7 @@ public class PenReturnApp {
         return new File(fileManager.getReportsDir() + "manifest_" + manifestId + ".txt");
     }
 
-    public String generateIncidentId() {
+    public synchronized String generateIncidentId() {
         String prefix = branchId + "-INC-";
         int max = 0;
         for (int i = 0; i < incidentCount; i++) max = Math.max(max, suffixOf(incidents[i].getIncidentId(), prefix));
@@ -384,7 +388,7 @@ public class PenReturnApp {
     // CONTAINER ROUTING & RETRIEVAL
     // =========================================================================
 
-    public CollectionContainer findContainer(String id) {
+    public synchronized CollectionContainer findContainer(String id) {
         if (id == null) return null;
         for (int i = 0; i < containerCount; i++) {
             if (containers[i] != null && containers[i].getContainerId().equalsIgnoreCase(id.trim())) {
@@ -464,7 +468,7 @@ public class PenReturnApp {
      * Only a record bigger than a whole empty bin throws ContainerFullException.
      * New bin ids are the ones the bins will really get.
      */
-    public VisitPlan planVisit(BuiltRecord[] records, String date) throws ContainerFullException {
+    public synchronized VisitPlan planVisit(BuiltRecord[] records, String date) throws ContainerFullException {
         int n = records.length;
         String[] sIds = new String[n], pIds = new String[n];
         VisitPlan.Replacement[] reps = new VisitPlan.Replacement[2 * n];
@@ -508,7 +512,7 @@ public class PenReturnApp {
      * Carries out a plan in memory only: seals and replaces the bins, then adds each record's items.
      * No save. If it fails, memory is put back exactly as it was.
      */
-    public void applyPlan(VisitPlan plan) throws ContainerFullException {
+    public synchronized void applyPlan(VisitPlan plan) throws ContainerFullException {
         // the plan must still match memory (nothing is changed before this passes)
         for (int i = 0; i < plan.replacements.length; i++) {
             VisitPlan.Replacement r = plan.replacements[i];
@@ -544,7 +548,7 @@ public class PenReturnApp {
      * replacement ACTIVE bin of the same type and capacity. Saves; if it cannot save, memory is
      * put back. Returns the new ACTIVE bin.
      */
-    public CollectionContainer sealContainer(Staff staff, String id, String date) throws ValidationException, ContainerFullException, IOException {
+    public synchronized CollectionContainer sealContainer(Staff staff, String id, String date) throws ValidationException, ContainerFullException, IOException {
         require(staff, "seal");
         CollectionContainer c = findContainer(id);
         if (c == null) throw new ValidationException("Container " + id + " not found.");
@@ -568,7 +572,7 @@ public class PenReturnApp {
     }
 
     /** Text for the dashboard when an ACTIVE bin is 80% full or more (spec P1: 80-99 nearly full, 100 full); "" if none. */
-    public String fillWarning() {
+    public synchronized String fillWarning() {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < containerCount; i++) {
             CollectionContainer c = containers[i];
@@ -592,7 +596,7 @@ public class PenReturnApp {
     }
 
     /** The records and bins a visit would use, with nothing changed (for the pharmacist's bin cards). */
-    public VisitPlan previewVisit(Staff staff, PendingReturn visit, LocalDate date) throws ValidationException, ContainerFullException {
+    public synchronized VisitPlan previewVisit(Staff staff, PendingReturn visit, LocalDate date) throws ValidationException, ContainerFullException {
         require(staff, "complete");
         return planVisit(ReturnRecord.buildRecords(visit, date), date.toString());
     }
@@ -656,11 +660,12 @@ public class PenReturnApp {
      * 9+ digit run) goes on each NEEDLE_ATTACHED incident; it is checked always but stored only there.
      * confirm may be null: a visit that needs a replacement is then declined.
      */
-    public VisitResult completeVisit(PendingReturn visit, Staff staff, LocalDate date, SafetyChecks checks,
+    public synchronized VisitResult completeVisit(PendingReturn visit, Staff staff, LocalDate date, SafetyChecks checks,
                                      boolean noticeAcknowledged, boolean counselled, boolean aiUsed,
                                      String incidentNote, ReplacementConfirmer confirm)
             throws ValidationException, SafetyGateException, ContainerFullException, IOException {
         require(staff, "complete");
+        aiUsed = aiUsed && counselled; // AI questions belong to a counselling session (spec P4)
         String day = date.toString();
         String visitNo = visit.getVisitNo();
         boolean walkIn = visitNo == null || visitNo.isEmpty();
@@ -734,12 +739,31 @@ public class PenReturnApp {
     }
 
     /** Cancels a pending visit: deletes it from pending.txt; nothing else changes (spec P6). */
-    public void cancelVisit(Staff staff, String visitNo, LocalDate date) throws ValidationException {
+    public synchronized void cancelVisit(Staff staff, String visitNo, LocalDate date) throws ValidationException {
         require(staff, "cancel");
         String day = date.toString();
         if (visitNo == null || fileManager.findPending(visitNo, day) == null) throw new ValidationException("No pending visit found.");
         if (!fileManager.removePending(visitNo, day)) throw new ValidationException("server", "Could not cancel the visit. Nothing was changed.");
         unmarkRecorded(day, visitNo);
+    }
+
+    /** Today's pending visits, oldest first. */
+    public synchronized PendingReturn[] pendingVisits(Staff staff, LocalDate date) throws ValidationException {
+        require(staff, "complete");
+        return fileManager.loadPending(new int[1], date.toString());
+    }
+
+    public synchronized PendingReturn pendingVisit(Staff staff, String visitNo, LocalDate date) throws ValidationException {
+        require(staff, "complete");
+        PendingReturn p = visitNo == null ? null : fileManager.findPending(visitNo, date.toString());
+        if (p == null) throw new ValidationException("No pending visit found.");
+        return p;
+    }
+
+    /** Every container, of any status. */
+    public synchronized CollectionContainer[] containerList(Staff staff) throws ValidationException {
+        require(staff, "containers");
+        return java.util.Arrays.copyOf(containers, containerCount);
     }
 
     // =========================================================================
@@ -772,7 +796,7 @@ public class PenReturnApp {
      * 9+ digit run (line breaks become spaces, | becomes /). Containers, returns and incidents are saved
      * together; if that fails memory is put back and the IOException is thrown.
      */
-    public ReturnRecord voidReturn(String slipId, Staff staff, String cause, LocalDate date) throws ValidationException, IOException {
+    public synchronized ReturnRecord voidReturn(String slipId, Staff staff, String cause, LocalDate date) throws ValidationException, IOException {
         require(staff, "void");
         int idx = indexOfSlip(slipId);
         if (idx < 0) throw new ValidationException("No return found with slip ID " + (slipId == null ? "" : slipId.trim()) + ".");
@@ -813,7 +837,7 @@ public class PenReturnApp {
      * reason: one of the five reasons. Needle-only records (reason N/A) never match a reason.
      * Newest first (date, then slip id), 10 per page; page is 0-based and kept inside the range.
      */
-    public SearchPage searchReturns(Staff staff, String slip, String from, String to, String reason, int page) throws ValidationException {
+    public synchronized SearchPage searchReturns(Staff staff, String slip, String from, String to, String reason, int page) throws ValidationException {
         require(staff, "search");
         String wantSlip = null;
         if (slip != null && !slip.trim().isEmpty()) wantSlip = normaliseSlip(slip.trim());
@@ -877,7 +901,7 @@ public class PenReturnApp {
     }
 
     /** All 15 fields of one return plus the incidents with its slip id. */
-    public ReturnDetail returnDetail(Staff staff, String slipId) throws ValidationException {
+    public synchronized ReturnDetail returnDetail(Staff staff, String slipId) throws ValidationException {
         require(staff, "search");
         int idx = indexOfSlip(slipId);
         if (idx < 0) throw new ValidationException("No return found with slip ID " + (slipId == null ? "" : slipId.trim()) + ".");
@@ -902,7 +926,7 @@ public class PenReturnApp {
      * then 1-60 characters with no 9+ digit run. Refused input throws ValidationException with nothing
      * changed; a failed write puts memory back, leaves no manifest and throws IOException. No undo.
      */
-    public ManifestReport recordPickup(String[] containerIds, String date, String contractor, Staff staff, LocalDate today)
+    public synchronized ManifestReport recordPickup(String[] containerIds, String date, String contractor, Staff staff, LocalDate today)
             throws ValidationException, IOException {
         require(staff, "pickup");
         if (staff == null || today == null) throw new ValidationException("A staff member and a date are needed to record a pickup.");
@@ -962,7 +986,7 @@ public class PenReturnApp {
     }
 
     /** The bins that can be picked up now. */
-    public CollectionContainer[] sealedContainers() {
+    public synchronized CollectionContainer[] sealedContainers() {
         CollectionContainer[] out = new CollectionContainer[containerCount];
         int n = 0;
         for (int i = 0; i < containerCount; i++) if ("SEALED".equalsIgnoreCase(containers[i].getStatus())) out[n++] = containers[i];
@@ -970,13 +994,13 @@ public class PenReturnApp {
     }
 
     /** One row per manifest, newest first (date, then manifest id); each row holds that manifest's lines. */
-    public PickupRecord[][] pickupHistory(Staff staff) throws ValidationException {
+    public synchronized PickupRecord[][] pickupHistory(Staff staff) throws ValidationException {
         require(staff, "history");
         return history();
     }
 
     /** How many manifests there are (the administrator KPI needs the count only). */
-    public int manifestCount() { return history().length; }
+    public synchronized int manifestCount() { return history().length; }
 
     private PickupRecord[][] history() {
         PickupRecord[][] out = new PickupRecord[pickupCount][];
@@ -1009,7 +1033,7 @@ public class PenReturnApp {
     }
 
     /** The saved manifest file's text; rebuilt from pickups.txt when there is no file (older records). */
-    public String manifestText(Staff staff, String manifestId) throws ValidationException, IOException {
+    public synchronized String manifestText(Staff staff, String manifestId) throws ValidationException, IOException {
         require(staff, "history");
         PickupRecord[] lines = linesOf(manifestId == null ? "" : manifestId.trim());
         if (lines.length == 0) throw new ValidationException("No manifest found with ID " + manifestId + ".");
@@ -1022,7 +1046,7 @@ public class PenReturnApp {
     }
 
     /** Distinct contractor names from the history, most recent first (case is ignored when comparing). */
-    public String[] contractorNames() {
+    public synchronized String[] contractorNames() {
         PickupRecord[][] history = history();
         String[] out = new String[history.length];
         int n = 0;
@@ -1033,6 +1057,11 @@ public class PenReturnApp {
             if (!seen) out[n++] = name;
         }
         return java.util.Arrays.copyOf(out, n);
+    }
+
+    public synchronized String[] contractorNames(Staff staff) throws ValidationException {
+        require(staff, "history");
+        return contractorNames();
     }
 
     // =========================================================================
@@ -1050,7 +1079,7 @@ public class PenReturnApp {
     }
 
     /** Builds the monthly report (spec M6). Nothing is written: save it with the file manager's saveReport. */
-    public MonthlyReport monthlyReport(Staff staff, String month, LocalDate today) throws ValidationException {
+    public synchronized MonthlyReport monthlyReport(Staff staff, String month, LocalDate today) throws ValidationException {
         require(staff, "report");
         String m = reportMonth(month, today);
         if (!m.equals(today.toString().substring(0, 7)) && !hasData(m)) throw new ValidationException("No records for " + m + ".");
@@ -1067,19 +1096,19 @@ public class PenReturnApp {
     }
 
     /** The text of this branch's export file for one month. */
-    public String exportText(Staff staff, String month, LocalDate today) throws ValidationException {
+    public synchronized String exportText(Staff staff, String month, LocalDate today) throws ValidationException {
         require(staff, "export");
         return FileManager.exportText(reportMonth(month, today), returns, returnCount, branchId);
     }
 
     /** Writes the export file for one month and returns its path; code "exists" unless overwrite. */
-    public String exportMonth(Staff staff, String month, LocalDate today, boolean overwrite) throws ValidationException, IOException {
+    public synchronized String exportMonth(Staff staff, String month, LocalDate today, boolean overwrite) throws ValidationException, IOException {
         require(staff, "export");
         return fileManager.exportConsolidation(reportMonth(month, today), returns, returnCount, branchId, overwrite);
     }
 
     /** Consolidation report over the named files of the imports folder (spec M7). Changes no data and writes nothing. */
-    public ConsolidatedReport consolidationReport(Staff staff, String month, String[] fileNames, LocalDate today) throws ValidationException {
+    public synchronized ConsolidatedReport consolidationReport(Staff staff, String month, String[] fileNames, LocalDate today) throws ValidationException {
         require(staff, "export");
         String m = reportMonth(month, today);
         if (fileNames.length > ConsolidatedReport.MAX_FILES)
@@ -1090,16 +1119,96 @@ public class PenReturnApp {
                 returns, returnCount, files, costPerPen, costIsDefault);
     }
 
+    /** The files waiting in the imports folder. */
+    public synchronized String[] importNames(Staff staff) throws ValidationException {
+        require(staff, "export");
+        return fileManager.importFileNames();
+    }
+
+    // =========================================================================
+    // ADMINISTRATOR VIEWS (spec A1, A3-A5)
+    // =========================================================================
+
+    /** The current month's figures, today's waiting visits and the ACTIVE containers (spec A1). */
+    public static class Kpis {
+        public String month;
+        public int records, pens, looseNeedles, incidents, voided, aiReplies, aiFailures, pendingVisits;
+        public CollectionContainer[] activeContainers;
+    }
+
+    public synchronized Kpis kpis(Staff staff, LocalDate today) throws ValidationException {
+        require(staff, "kpi");
+        Kpis k = new Kpis();
+        k.month = today.toString().substring(0, 7);
+        MonthlyReport.Totals t = new MonthlyReport.Totals();
+        for (int i = 0; i < returnCount; i++) if (returns[i].getDate().startsWith(k.month)) t.add(returns[i]);
+        k.records = t.records; k.pens = t.pens; k.looseNeedles = t.looseNeedles; k.voided = t.voided;
+        for (int i = 0; i < incidentCount; i++)
+            if (incidents[i].getDate().startsWith(k.month) && incidents[i].isCounted(returns, returnCount)) k.incidents++;
+        int[] n = new int[1];
+        FileManager.AiLogEntry[] logs = fileManager.loadAiLogs(n);
+        for (int i = 0; i < n[0]; i++) {
+            if (!logs[i].timestamp.startsWith(k.month)) continue;
+            if (logs[i].reply.startsWith("FAILED:") || logs[i].reply.startsWith("REJECTED:")) k.aiFailures++;
+            else k.aiReplies++;
+        }
+        k.pendingVisits = fileManager.loadPending(new int[1], today.toString()).length;
+        CollectionContainer[] act = new CollectionContainer[containerCount];
+        int a = 0;
+        for (int i = 0; i < containerCount; i++) if ("ACTIVE".equalsIgnoreCase(containers[i].getStatus())) act[a++] = containers[i];
+        k.activeContainers = java.util.Arrays.copyOf(act, a);
+        return k;
+    }
+
+    /** The whole AI log, newest first (spec A3). */
+    public synchronized FileManager.AiLogEntry[] aiLog(Staff staff) throws ValidationException {
+        require(staff, "ailog");
+        int[] n = new int[1];
+        FileManager.AiLogEntry[] logs = fileManager.loadAiLogs(n);
+        FileManager.AiLogEntry[] out = new FileManager.AiLogEntry[n[0]];
+        for (int i = 0; i < n[0]; i++) out[i] = logs[n[0] - 1 - i];
+        return out;
+    }
+
+    /** One row per data file: name, valid lines, skipped lines (spec A4). */
+    public synchronized String[][] integrityRows(Staff staff) throws ValidationException {
+        require(staff, "integrity");
+        String[] files = {"users.txt", "containers.txt", "returns.txt", "pickups.txt", "incidents.txt", "ai_log.txt"};
+        int[][] valid = new int[files.length][1];
+        fileManager.loadUsers(valid[0]);
+        fileManager.loadContainers(valid[1]);
+        fileManager.loadReturns(valid[2]);
+        fileManager.loadPickups(valid[3]);
+        fileManager.loadIncidents(valid[4]);
+        fileManager.loadAiLogs(valid[5]);
+        String[][] rows = new String[files.length][];
+        for (int i = 0; i < files.length; i++)
+            rows[i] = new String[]{files[i], String.valueOf(valid[i][0]), String.valueOf(Math.max(0, fileManager.countLines(files[i]) - valid[i][0]))};
+        return rows;
+    }
+
+    /** config.txt as key / value pairs, read only. Secret values are never returned, not even in part. */
+    public synchronized String[][] configRows(Staff staff) throws ValidationException {
+        require(staff, "config");
+        String[] keys = fileManager.getConfigKeys(), values = fileManager.getConfigValues();
+        String[][] rows = new String[keys.length][];
+        for (int i = 0; i < keys.length; i++) {
+            boolean secret = keys[i].toUpperCase().matches(".*(KEY|SECRET|TOKEN|PASSWORD|PIN).*");
+            rows[i] = new String[]{keys[i], !secret ? values[i] : values[i].isEmpty() ? "" : "(hidden)"};
+        }
+        return rows;
+    }
+
     // =========================================================================
     // SAVERS
     // =========================================================================
 
-    public void saveContainers() throws IOException {
+    public synchronized void saveContainers() throws IOException {
         fileManager.saveContainers(containers, containerCount);
     }
 
     /** Saves all four data files together; throws if any write fails (the files are then unchanged). */
-    public void saveAll() throws IOException {
+    public synchronized void saveAll() throws IOException {
         fileManager.saveAll(containers, containerCount, returns, returnCount, incidents, incidentCount, pickups, pickupCount);
     }
 
@@ -1113,17 +1222,59 @@ public class PenReturnApp {
         require(staff, "counselling");
         return aiHelper.generateCounsellingQuestions(reason, condition, expiry, note);
     }
+    /** What counselVisit shows: the AI's 3 questions, or the checklist when the AI failed or was rejected. */
+    public static class Counselling {
+        public final boolean fromAi;
+        public final String[] lines;
+        /** "" or why the AI log could not be written. */
+        public final String warning;
+        Counselling(boolean fromAi, String[] lines, String warning) { this.fromAi = fromAi; this.lines = lines; this.warning = warning; }
+    }
+
+    /**
+     * Counselling questions for a visit (its first group, no note), with the reply or the failure logged.
+     * Deliberately not synchronized: the AI call can take seconds.
+     */
+    public Counselling counselVisit(Staff staff, PendingReturn visit, LocalDate today) throws ValidationException {
+        require(staff, "counselling");
+        // only checked codes and a real visit number may reach the AI and its log (spec 5.7)
+        visit.validate(today);
+        if (!visit.getVisitNo().isEmpty() && fileManager.findPending(visit.getVisitNo(), today.toString()) == null)
+            throw new ValidationException("No pending visit found.");
+        if (visit.getGroupCount() == 0) throw new ValidationException("Add a group of pens first.");
+        PendingReturn.Group g = visit.getGroup(0);
+        String expiry = g.expiryStatus(today);
+        boolean fromAi = true;
+        String[] lines;
+        try {
+            lines = aiHelper.generateCounsellingQuestions(g.reason, g.condition, expiry, "");
+        } catch (AIServiceException e) {
+            fromAi = false;
+            lines = AIHelper.getHardcodedChecklist();
+        }
+        String no = visit.getVisitNo().isEmpty() ? "WALKIN" : visit.getVisitNo();
+        String warning = "";
+        try {
+            fileManager.appendAiLog(java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME),
+                    today.toString().replace("-", "") + "-" + no, "Reason=" + g.reason + ", Cond=" + g.condition + ", Exp=" + expiry,
+                    fromAi ? String.join("\n", lines) : "FAILED: AI unavailable or reply rejected; checklist shown.");
+        } catch (IOException e) {
+            warning = "The AI audit log could not be saved.";
+        }
+        return new Counselling(fromAi, lines, warning);
+    }
+
     public String getBranchId() { return branchId; }
     public String getPenBodyStream() { return penBodyStream; }
     public int getMaxStorageDays() { return maxStorageDays; }
     Staff[] getStaffList() { return staffList; }
-    public int getStaffCount() { return staffCount; }
-    public CollectionContainer[] getContainers() { return containers; }
-    public int getContainerCount() { return containerCount; }
-    public ReturnRecord[] getReturns() { return returns; }
-    public int getReturnCount() { return returnCount; }
-    public PickupRecord[] getPickups() { return pickups; }
-    public int getPickupCount() { return pickupCount; }
-    public IncidentRecord[] getIncidents() { return incidents; }
-    public int getIncidentCount() { return incidentCount; }
+    public synchronized int getStaffCount() { return staffCount; }
+    public synchronized CollectionContainer[] getContainers() { return containers; }
+    public synchronized int getContainerCount() { return containerCount; }
+    public synchronized ReturnRecord[] getReturns() { return returns; }
+    public synchronized int getReturnCount() { return returnCount; }
+    public synchronized PickupRecord[] getPickups() { return pickups; }
+    public synchronized int getPickupCount() { return pickupCount; }
+    public synchronized IncidentRecord[] getIncidents() { return incidents; }
+    public synchronized int getIncidentCount() { return incidentCount; }
 }

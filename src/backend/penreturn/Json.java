@@ -65,6 +65,19 @@ public class Json {
         return j != null && j.isBool() ? j.flag : def;
     }
 
+    /** Array-of-strings member; empty if missing. Anything else is refused with the given message. */
+    public String[] strings(String key, String message) throws ValidationException {
+        Json j = get(key);
+        if (j == null) return new String[0];
+        if (!j.isArray()) throw new ValidationException(message);
+        String[] out = new String[j.count];
+        for (int i = 0; i < j.count; i++) {
+            if (!j.values[i].isString()) throw new ValidationException(message);
+            out[i] = j.values[i].text;
+        }
+        return out;
+    }
+
     // ---- parsing ----
 
     /** Parses one JSON value. Throws ValidationException("Bad request.") for anything that is not valid JSON. */

@@ -142,6 +142,12 @@ public abstract class CollectionContainer {
         return ((double) currentCount / capacity) * 100.0;
     }
 
+    /** Fill warning (spec P1): OK below 80%, NEARLY_FULL from 80%, FULL at 100%. */
+    public String getWarning() {
+        double pct = getFillPercentage();
+        return pct >= 100 ? "FULL" : pct >= 80 ? "NEARLY_FULL" : "OK";
+    }
+
     /**
      * Serializes this container into a pipe-delimited string.
      * Format: containerId|type|capacity|currentCount|status|sealedDate
