@@ -93,6 +93,41 @@ public class ReturnRecord {
         return "OTHER";
     }
 
+    /**
+     * Plans the records for a pending visit (spec 5.2): one per group (Normal, or Attached when the
+     * needle answer is YES; UNSURE counts as Normal), then loose needles go on the first record
+     * without attached needles, else a needle-only record is added last. Runs requireCompletable
+     * first, so a bad visit throws and nothing is built. Slip ids, containers and saving are the
+     * caller's job (see BuiltRecord).
+     */
+    public static BuiltRecord[] buildRecords(PendingReturn visit, java.time.LocalDate today) throws ValidationException {
+        visit.requireCompletable(today);
+        int loose = visit.getLooseNeedles();
+        BuiltRecord[] out = new BuiltRecord[visit.getGroupCount() + 1];
+        int n = 0;
+        boolean placed = loose == 0;
+        for (int i = 0; i < visit.getGroupCount(); i++) {
+            PendingReturn.Group g = visit.getGroup(i);
+            String status = g.expiryStatus(today);
+            String wastage = computeWastageCategory(g.condition, status);
+            if ("YES".equals(g.needle)) {
+                out[n++] = new BuiltRecord(g.reason, g.condition, status, wastage, g.penCount, g.penCount,
+                        true, "BIOHAZARD_WHOLE_PEN_SHARPS", "NEEDLE_ATTACHED");
+            } else {
+                int needles = placed ? 0 : loose;
+                placed = true;
+                out[n++] = new BuiltRecord(g.reason, g.condition, status, wastage, needles, g.penCount,
+                        false, "RECYCLED_POLYMER_STREAM", null);
+            }
+        }
+        if (!placed) {
+            out[n++] = new BuiltRecord("N/A", "N/A", "N/A", "UNAVOIDABLE", loose, 0, false, "SHARPS_ONLY", null);
+        }
+        BuiltRecord[] exact = new BuiltRecord[n];
+        for (int i = 0; i < n; i++) exact[i] = out[i];
+        return exact;
+    }
+
     public String getSlipId() { return slipId; }
     public String getDate() { return date; }
     public String getStaffId() { return staffId; }

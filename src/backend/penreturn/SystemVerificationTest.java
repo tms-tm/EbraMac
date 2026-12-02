@@ -682,6 +682,103 @@ public class SystemVerificationTest {
             rmTree(dir16);
         }
 
+        // SCENARIO 17: RETURNS RULES (EXPIRY STATUS, EXPIRED CHECK, RECORD TABLE, NOTE CHECK)
+        System.out.println("\n[TEST SCENARIO 17] Returns rules: expiry boundary, EXPIRED check, 3 record types, long numbers...");
+        try {
+            java.time.LocalDate d = java.time.LocalDate.of(2027, 1, 31);
+            check(PendingReturn.expiryStatus("2027-01", d).equals("UNEXPIRED"), "31 Jan: 2027-01 still valid");
+            check(PendingReturn.expiryStatus("2027-01", java.time.LocalDate.of(2027, 2, 1)).equals("EXPIRED"), "1 Feb: 2027-01 expired");
+            check(PendingReturn.expiryStatus("2028-02", java.time.LocalDate.of(2028, 2, 29)).equals("UNEXPIRED"), "29 Feb leap year valid");
+            check(PendingReturn.expiryStatus("2028-02", java.time.LocalDate.of(2028, 3, 1)).equals("EXPIRED"), "1 Mar after leap Feb expired");
+            check(PendingReturn.expiryStatus("2027-02", java.time.LocalDate.of(2027, 2, 28)).equals("UNEXPIRED"), "28 Feb valid");
+            check(PendingReturn.expiryStatus("2027-02", java.time.LocalDate.of(2027, 3, 1)).equals("EXPIRED"), "1 Mar expired");
+            check(PendingReturn.expiryStatus("UNREADABLE", d).equals("UNKNOWN") && PendingReturn.expiryStatus(null, d).equals("UNKNOWN")
+                    && PendingReturn.expiryStatus("2027-13", d).equals("UNKNOWN"), "bad month is UNKNOWN");
+            check(new PendingReturn.Group("NO", 1, "EMPTY", "2020-01", "OTHER").expiryStatus(d).equals("UNKNOWN"), "EMPTY is UNKNOWN");
+
+            // EXPIRED reason: EMPTY refused, unexpired refused, patient may send UNREADABLE, pharmacist may not complete it
+            java.time.LocalDate today = java.time.LocalDate.of(2026, 11, 20);
+            PendingReturn e1 = new PendingReturn("en", 0);
+            e1.addGroup(new PendingReturn.Group("NO", 1, "EMPTY", "NONE", "EXPIRED"));
+            try { e1.validate(today); check(false, "EMPTY + EXPIRED must be refused"); }
+            catch (ValidationException e) { check(e.getCode().equals("expired_empty"), "code expired_empty"); }
+            PendingReturn e2 = new PendingReturn("en", 0);
+            e2.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", "2026-11", "EXPIRED"));
+            try { e2.validate(today); check(false, "this month is not expired"); }
+            catch (ValidationException e) { check(e.getCode().equals("expiry_not_expired"), "code expiry_not_expired"); }
+            PendingReturn e3 = new PendingReturn("en", 0);
+            e3.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", "UNREADABLE", "EXPIRED"));
+            e3.validate(today); // the patient may submit it
+            try { e3.requireCompletable(today); check(false, "pharmacist cannot complete EXPIRED + unknown"); }
+            catch (ValidationException e) { check(e.getCode().equals("expiry_not_expired"), "completion refused"); }
+            e3.getGroup(0).expiryMonth = "2026-10";
+            e3.requireCompletable(today);
+            PendingReturn e4 = new PendingReturn("en", 0);
+            e4.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", "2020-01", "OTHER")); // other reasons may be expired
+            e4.requireCompletable(today);
+
+            // Record table. Group 1 normal PARTIAL unexpired, group 2 attached UNOPENED expired, group 3 normal EMPTY
+            PendingReturn v = new PendingReturn("en", 4);
+            v.addGroup(new PendingReturn.Group("NO", 2, "PARTIAL", "2027-05", "OTHER"));
+            v.addGroup(new PendingReturn.Group("YES", 3, "UNOPENED", "2026-10", "EXPIRED"));
+            v.addGroup(new PendingReturn.Group("NO", 1, "EMPTY", "NONE", "OTHER"));
+            BuiltRecord[] b = ReturnRecord.buildRecords(v, today);
+            check(b.length == 3, "3 records, no needle-only: loose needles sit on the first normal one");
+            check(b[0].needleCount == 4 && b[0].penBodyCount == 2 && !b[0].needleAttached && b[0].action.equals("RECYCLED_POLYMER_STREAM")
+                    && b[0].wastage.equals("PREVENTABLE") && b[0].expiry.equals("UNEXPIRED"), "normal group with loose needles");
+            check(b[1].needleCount == 3 && b[1].penBodyCount == 3 && b[1].needleAttached && b[1].action.equals("BIOHAZARD_WHOLE_PEN_SHARPS")
+                    && "NEEDLE_ATTACHED".equals(b[1].incidentType) && b[1].penBodyItems() == 0 && b[1].wastage.equals("EXPIRED_UNUSED"), "attached group");
+            check(b[2].needleCount == 0 && b[2].penBodyCount == 1 && b[2].expiry.equals("UNKNOWN") && b[2].wastage.equals("UNAVOIDABLE")
+                    && b[2].incidentType == null && !b[2].needsSharps(), "normal EMPTY group, no needles");
+            int sharps = 0, pens = 0;
+            for (int i = 0; i < b.length; i++) { sharps += b[i].sharpsItems(); pens += b[i].penBodyItems(); }
+            check(sharps == 7 && pens == 3, "sharps 4+3, pen bodies 2+1 (attached excluded): " + sharps + "/" + pens);
+            ReturnRecord rr = b[1].toReturnRecord("B101-RET-0002", "2026-11-20", "S101", "SC-1", "PC-1", true, false);
+            check(rr.getPenBodyContainerId().equals("N/A") && rr.getSharpsContainerId().equals("SC-1") && rr.isNeedleAttached(), "attached: pen-body N/A");
+            rr = b[2].toReturnRecord("B101-RET-0003", "2026-11-20", "S101", "SC-1", "PC-1", true, false);
+            check(rr.getSharpsContainerId().equals("N/A") && rr.getPenBodyContainerId().equals("PC-1"), "no sharps: N/A");
+
+            // all attached + loose needles -> needle-only record last
+            PendingReturn w = new PendingReturn("en", 5);
+            w.addGroup(new PendingReturn.Group("YES", 2, "PARTIAL", "2027-05", "OTHER"));
+            BuiltRecord[] bw = ReturnRecord.buildRecords(w, today);
+            check(bw.length == 2 && bw[0].needleCount == 2 && bw[0].needleAttached, "attached record keeps its own count");
+            check(bw[1].reason.equals("N/A") && bw[1].condition.equals("N/A") && bw[1].expiry.equals("N/A") && bw[1].wastage.equals("UNAVOIDABLE")
+                    && bw[1].needleCount == 5 && bw[1].penBodyCount == 0 && bw[1].action.equals("SHARPS_ONLY") && !bw[1].needsPenBody(), "needle-only record");
+            // needle-only visit
+            BuiltRecord[] bn = ReturnRecord.buildRecords(new PendingReturn("en", 3), today);
+            check(bn.length == 1 && bn[0].action.equals("SHARPS_ONLY") && bn[0].needleCount == 3, "needle-only visit");
+            ReturnRecord rn = bn[0].toReturnRecord("B101-RET-0004", "2026-11-20", "S101", "SC-1", "PC-1", false, false);
+            check(rn.getPenBodyContainerId().equals("N/A") && rn.getWastageCategory().equals("UNAVOIDABLE"), "needle-only: pen-body N/A");
+            // loose needles go on the first NON-attached record, even when an attached group comes first
+            PendingReturn m = new PendingReturn("en", 7);
+            m.addGroup(new PendingReturn.Group("YES", 1, "PARTIAL", "2027-05", "OTHER"));
+            m.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", "2027-05", "OTHER"));
+            m.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", "2027-05", "OTHER"));
+            BuiltRecord[] bm = ReturnRecord.buildRecords(m, today);
+            check(bm.length == 3 && bm[0].needleCount == 1 && bm[1].needleCount == 7 && bm[2].needleCount == 0, "loose needles on first normal record");
+            // a visit that cannot be completed builds nothing
+            try { ReturnRecord.buildRecords(sampleExpiredUnknown(), today); check(false, "must refuse"); }
+            catch (ValidationException e) { check("expiry_not_expired".equals(e.getCode()), "expired reason, unreadable date: " + e.getCode()); }
+            PendingReturn u = new PendingReturn("en", 0);
+            u.addGroup(new PendingReturn.Group("UNSURE", 1, "PARTIAL", "2027-05", "OTHER"));
+            try { ReturnRecord.buildRecords(u, today); check(false, "Not sure must be refused"); }
+            catch (ValidationException e) { check("needle_unsure".equals(e.getCode()) && e.getGroup() == 0, "not sure: " + e.getCode()); }
+
+            // notes
+            ClinicalValidator.requireNoLongNumber(null);
+            ClinicalValidator.requireNoLongNumber("needle bent, 12345678 is only 8 digits, dose 10 20 30");
+            for (String bad : new String[] {"call 0123456789", "ic 900101-14-5678", "123456789", "call 012 345 6789", "012.345.6789", "ic 900101 14 5678"}) {
+                try { ClinicalValidator.requireNoLongNumber(bad); check(false, "must refuse: " + bad); }
+                catch (ValidationException e) { check(e.getCode().equals("note_number"), "note_number code"); }
+            }
+            System.out.println("  --> [PASS] Month-end boundary, EXPIRED checks, 3 record types and the 9-digit note rule hold.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 17 failed: " + t);
+            failed++;
+        }
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");
@@ -721,6 +818,12 @@ public class SystemVerificationTest {
             return;
         }
         throw new AssertionError("must be refused: " + what);
+    }
+
+    private static PendingReturn sampleExpiredUnknown() throws ValidationException {
+        PendingReturn v = new PendingReturn("en", 0);
+        v.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", "UNREADABLE", "EXPIRED"));
+        return v;
     }
 
     private static PendingReturn sampleVisit(String futureMonth) throws ValidationException {

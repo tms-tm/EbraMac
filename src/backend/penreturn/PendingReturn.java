@@ -38,10 +38,20 @@ public class PendingReturn {
 
         /** UNEXPIRED, EXPIRED or UNKNOWN. A pen is valid through the last day of its expiry month. */
         public String expiryStatus(LocalDate today) {
-            String ym = parseMonth(expiryMonth);
-            if (ym == null) return "UNKNOWN";
-            return ym.compareTo(monthOf(today)) < 0 ? "EXPIRED" : "UNEXPIRED";
+            if ("EMPTY".equals(condition)) return "UNKNOWN"; // empty pens: expiry is not asked
+            return PendingReturn.expiryStatus(expiryMonth, today);
         }
+    }
+
+    /**
+     * UNEXPIRED, EXPIRED or UNKNOWN for a "YYYY-MM" month. A pen is valid through the LAST DAY of its
+     * expiry month: on 31 Jan "2027-01" is UNEXPIRED, on 1 Feb it is EXPIRED. A missing or invalid
+     * month (null, "UNREADABLE", "NONE", "2027-13") is UNKNOWN.
+     */
+    public static String expiryStatus(String expiryMonth, LocalDate today) {
+        String ym = parseMonth(expiryMonth);
+        if (ym == null) return "UNKNOWN";
+        return ym.compareTo(monthOf(today)) < 0 ? "EXPIRED" : "UNEXPIRED";
     }
 
     private String visitNo = "";
@@ -103,11 +113,28 @@ public class PendingReturn {
                 g.expiryMonth = "NONE";
                 if ("EXPIRED".equals(g.reason)) throw new ValidationException("expired_empty", "Empty pens cannot be returned as expired.", i);
             } else if (!"UNREADABLE".equals(g.expiryMonth)) {
-                String ym = parseMonth(g.expiryMonth);
-                if (ym == null) throw new ValidationException("Choose the expiry month and year, or say you cannot read it.");
-                if ("EXPIRED".equals(g.reason) && ym.compareTo(monthOf(today)) >= 0) {
+                if (parseMonth(g.expiryMonth) == null) throw new ValidationException("Choose the expiry month and year, or say you cannot read it.");
+                if ("EXPIRED".equals(g.reason) && !"EXPIRED".equals(g.expiryStatus(today))) {
                     throw new ValidationException("expiry_not_expired", "Check the date or choose another reason.", i);
                 }
+            }
+        }
+    }
+
+    /**
+     * The pharmacist's check before completing: everything validate() checks, and in addition no "Not sure" needle answer and a group
+     * with reason EXPIRED must have status EXPIRED. A patient may submit EXPIRED with an unreadable
+     * date; the pharmacist must then enter the date or change the reason (code expiry_not_expired).
+     */
+    public void requireCompletable(LocalDate today) throws ValidationException {
+        validate(today);
+        for (int i = 0; i < groupCount; i++) {
+            Group g = groups[i];
+            if ("UNSURE".equals(g.needle)) {
+                throw new ValidationException("needle_unsure", "Check the pen and answer Yes or No.", i);
+            }
+            if ("EXPIRED".equals(g.reason) && !"EXPIRED".equals(g.expiryStatus(today))) {
+                throw new ValidationException("expiry_not_expired", "Enter the expiry date or choose another reason.", i);
             }
         }
     }

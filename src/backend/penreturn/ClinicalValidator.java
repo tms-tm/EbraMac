@@ -153,6 +153,23 @@ public class ClinicalValidator {
     }
 
     /**
+     * Rejects a free-text note that holds a run of 9 or more digits (a hyphen, space or dot between digits
+     * does not break the run), so ID, phone and card numbers never reach the files. Null and "" are fine.
+     */
+    public static void requireNoLongNumber(String note) throws ValidationException {
+        if (note == null) return;
+        int run = 0;
+        for (int i = 0; i < note.length(); i++) {
+            char c = note.charAt(i);
+            if (Character.isDigit(c)) {
+                if (++run >= 9) throw new ValidationException("note_number", "Remove the long number from the note.");
+            } else if (!((c == '-' || c == ' ' || c == '.') && run > 0 && i + 1 < note.length() && Character.isDigit(note.charAt(i + 1)))) {
+                run = 0;
+            }
+        }
+    }
+
+    /**
      * Sanitizes pipe characters by replacing with '/' to protect pipe-delimited storage files.
      */
     public static String sanitizePipe(String s) {
