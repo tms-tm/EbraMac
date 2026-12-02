@@ -238,44 +238,6 @@ public class PenReturnApp {
         return null;
     }
 
-    public SharpsContainer getActiveSharpsContainer(int unitsNeeded) throws ContainerFullException {
-        // First look for active container with capacity
-        for (int i = 0; i < containerCount; i++) {
-            CollectionContainer c = containers[i];
-            if (c instanceof SharpsContainer && "ACTIVE".equalsIgnoreCase(c.getStatus())) {
-                if (c.canAccept(unitsNeeded)) {
-                    return (SharpsContainer) c;
-                }
-            }
-        }
-        // If an active one exists but is full, throw ContainerFullException
-        for (int i = 0; i < containerCount; i++) {
-            CollectionContainer c = containers[i];
-            if (c instanceof SharpsContainer && "ACTIVE".equalsIgnoreCase(c.getStatus())) {
-                throw new ContainerFullException(c.getContainerId(), c.getCapacity(), c.getCurrentCount());
-            }
-        }
-        return null;
-    }
-
-    public PenBodyContainer getActivePenBodyContainer(int unitsNeeded) throws ContainerFullException {
-        for (int i = 0; i < containerCount; i++) {
-            CollectionContainer c = containers[i];
-            if (c instanceof PenBodyContainer && "ACTIVE".equalsIgnoreCase(c.getStatus())) {
-                if (c.canAccept(unitsNeeded)) {
-                    return (PenBodyContainer) c;
-                }
-            }
-        }
-        for (int i = 0; i < containerCount; i++) {
-            CollectionContainer c = containers[i];
-            if (c instanceof PenBodyContainer && "ACTIVE".equalsIgnoreCase(c.getStatus())) {
-                throw new ContainerFullException(c.getContainerId(), c.getCapacity(), c.getCurrentCount());
-            }
-        }
-        return null;
-    }
-
     // ---- one ACTIVE bin per type, chosen by the system (spec 5.4) ----
 
     private String prefixOf(boolean sharps) { return (sharps ? "SC-" : "PC-") + branchId + "-"; }
@@ -464,96 +426,160 @@ public class PenReturnApp {
     }
 
     // =========================================================================
-    // BUSINESS TRANSACTION: RETURN INTAKE
+    // BUSINESS TRANSACTION: COMPLETE / CANCEL A VISIT (spec P2-P6)
     // =========================================================================
 
-    public ReturnRecord processReturnIntake(String slipId, String date, Staff staff,
-                                           String reason, String condition, String expiry,
-                                           int penCount, int needleCount, boolean needleAttached,
-                                           String incidentNote, boolean counselled, boolean aiUsed,
-                                           SharpsContainer targetSharps, PenBodyContainer targetPenBody)
-            throws ContainerFullException, SafetyGateException, IOException {
+    /** Asked once, with the whole plan, when bins must be sealed and replaced (spec 5.4). True = go ahead. */
+    public interface ReplacementConfirmer {
+        boolean confirm(VisitPlan plan);
+    }
 
-        // Remember the state so a refusal or a failed save leaves memory exactly as it was.
-        int[] counts = new int[containerCount];
-        for (int i = 0; i < containerCount; i++) counts[i] = containers[i].getCurrentCount();
-        int oldReturns = returnCount, oldIncidents = incidentCount;
-        int sharpsBefore = targetSharps != null ? targetSharps.currentCount : 0;
-        int penBefore = targetPenBody != null ? targetPenBody.currentCount : 0;
-        try {
-            return intake(slipId, date, staff, reason, condition, expiry, penCount, needleCount, needleAttached,
-                    incidentNote, counselled, aiUsed, targetSharps, targetPenBody);
-        } catch (ContainerFullException | SafetyGateException | IOException | RuntimeException e) {
-            for (int i = 0; i < counts.length; i++) containers[i].currentCount = counts[i];
-            if (targetSharps != null) targetSharps.currentCount = sharpsBefore;
-            if (targetPenBody != null) targetPenBody.currentCount = penBefore;
-            while (returnCount > oldReturns) returns[--returnCount] = null;
-            while (incidentCount > oldIncidents) incidents[--incidentCount] = null;
-            throw e;
+    /** The records and bins a visit would use, with nothing changed (for the pharmacist's bin cards). */
+    public VisitPlan previewVisit(PendingReturn visit, LocalDate date) throws ValidationException, ContainerFullException {
+        return planVisit(ReturnRecord.buildRecords(visit, date), date.toString());
+    }
+
+    // Visits whose records are saved but whose pending.txt line could not be removed (double failure):
+    // refused here so they cannot be recorded twice; the pharmacist must cancel them.
+    private String[] recordedVisits = new String[8];
+    private int recordedCount = 0;
+
+    private boolean isRecorded(String day, String visitNo) {
+        for (int i = 0; i < recordedCount; i++) if ((day + "/" + visitNo).equalsIgnoreCase(recordedVisits[i])) return true;
+        return false;
+    }
+
+    private void markRecorded(String day, String visitNo) {
+        if (recordedCount == recordedVisits.length) recordedVisits = java.util.Arrays.copyOf(recordedVisits, recordedCount * 2);
+        recordedVisits[recordedCount++] = day + "/" + visitNo;
+    }
+
+    private void unmarkRecorded(String day, String visitNo) {
+        for (int i = 0; i < recordedCount; i++) {
+            if ((day + "/" + visitNo).equalsIgnoreCase(recordedVisits[i])) {
+                for (int j = i; j < recordedCount - 1; j++) recordedVisits[j] = recordedVisits[j + 1];
+                recordedVisits[--recordedCount] = null;
+                return;
+            }
         }
     }
 
-    private ReturnRecord intake(String slipId, String date, Staff staff,
-                                String reason, String condition, String expiry,
-                                int penCount, int needleCount, boolean needleAttached,
-                                String incidentNote, boolean counselled, boolean aiUsed,
-                                SharpsContainer targetSharps, PenBodyContainer targetPenBody)
-            throws ContainerFullException, SafetyGateException, IOException {
-
-        String sharpsId = "N/A";
-        String penBodyId = "N/A";
-        String action;
-
-        if (needleAttached) {
-            // NEVER REFUSE POLICY: Route entire assembly to rigid SharpsContainer
-            if (targetSharps == null) {
-                targetSharps = getActiveSharpsContainer(penCount);
+    /** Applies the plan and adds the records and incidents in memory (no save). */
+    private void addVisitRecords(VisitPlan plan, BuiltRecord[] recs, String day, String staffId, boolean counselled,
+                                 boolean aiUsed, String note) throws ContainerFullException {
+        applyPlan(plan);
+        for (int i = 0; i < recs.length; i++) {
+            String slip = generateSlipId();
+            addReturn(recs[i].toReturnRecord(slip, day, staffId, plan.sharpsIds[i], plan.penBodyIds[i], counselled, aiUsed));
+            if (recs[i].incidentType != null) {
+                addIncident(new IncidentRecord(generateIncidentId(), day, slip, recs[i].incidentType, staffId, note));
             }
-            if (targetSharps == null) {
-                throw new SafetyGateException("No active Sharps container available for biohazard needle-attached return.");
-            }
-            targetSharps.addItem(penCount);
-            sharpsId = targetSharps.getContainerId();
-            action = "BIOHAZARD_WHOLE_PEN_SHARPS";
+        }
+    }
 
-            // Record clinical incident with masked NRIC
-            String incId = generateIncidentId();
-            IncidentRecord incident = new IncidentRecord(incId, date, slipId, "NEEDLE_ATTACHED", staff.getStaffId(), incidentNote);
-            addIncident(incident);
+    private void undoVisit(Snap snap, int returns0, int incidents0) {
+        restore(snap);
+        while (returnCount > returns0) returns[--returnCount] = null;
+        while (incidentCount > incidents0) incidents[--incidentCount] = null;
+    }
 
-        } else {
-            // Normal detached return
-            if (needleCount > 0) {
-                if (targetSharps == null) {
-                    targetSharps = getActiveSharpsContainer(needleCount);
-                }
-                if (targetSharps == null) {
-                    throw new SafetyGateException("No active Sharps container available for detached needles.");
-                }
-                targetSharps.addItem(needleCount);
-                sharpsId = targetSharps.getContainerId();
-            }
+    /**
+     * Completes a pending visit, or a walk-in the pharmacist built (visit number empty). The visit object is
+     * what the pharmacist corrected; it is not changed except that empty pens get expiry NONE.
+     * Order: build records (ValidationException) -> note check -> safety ticks and side-effects notice
+     * (SafetyGateException) -> plan bins -> confirm every replacement (declined: ValidationException
+     * "replacement_declined", nothing saved) -> apply in memory -> add records and incidents -> save the
+     * four data files together -> remove the visit from pending.txt (tried twice).
+     * Any failure before the data files are written puts all memory back. If the removal then fails, the
+     * data files are written back from the restored memory (nothing recorded, visit still pending). If that
+     * write-back also fails, the records ARE on disk, so memory is made to match the disk (records kept), the
+     * visit is marked as recorded (completing it again is refused) and the IOException says to cancel it.
+     * Array limits throw ValidationException "full". incidentNote (line breaks become spaces, max 140, no
+     * 9+ digit run) goes on each NEEDLE_ATTACHED incident; it is checked always but stored only there.
+     * confirm may be null: a visit that needs a replacement is then declined.
+     */
+    public VisitResult completeVisit(PendingReturn visit, Staff staff, LocalDate date, SafetyChecks checks,
+                                     boolean noticeAcknowledged, boolean counselled, boolean aiUsed,
+                                     String incidentNote, ReplacementConfirmer confirm)
+            throws ValidationException, SafetyGateException, ContainerFullException, IOException {
+        String day = date.toString();
+        String visitNo = visit.getVisitNo();
+        boolean walkIn = visitNo == null || visitNo.isEmpty();
+        if (!walkIn && isRecorded(day, visitNo)) {
+            throw new ValidationException("Visit " + visitNo + " was already recorded but could not be removed from the pending list. Cancel it; do not complete it again.");
+        }
+        if (!walkIn && fileManager.findPending(visitNo, day) == null) throw new ValidationException("No pending visit found.");
 
-            if (penCount > 0) {
-                if (targetPenBody == null) {
-                    targetPenBody = getActivePenBodyContainer(penCount);
-                }
-                if (targetPenBody == null) {
-                    throw new SafetyGateException("No active Pen-Body container available for pen casings.");
-                }
-                targetPenBody.addItem(penCount);
-                penBodyId = targetPenBody.getContainerId();
+        BuiltRecord[] recs = ReturnRecord.buildRecords(visit, date);
+        String note = incidentNote == null ? "" : incidentNote.replace('\r', ' ').replace('\n', ' ').replace('|', '/').trim();
+        ClinicalValidator.requireNoLongNumber(note);
+        if (note.length() > 140) throw new ValidationException("Keep the incident note to 140 characters.");
+
+        String missing = (checks == null ? new SafetyChecks() : checks).firstMissing(SafetyChecks.required(recs));
+        if (missing != null) throw new SafetyGateException(missing);
+        for (int i = 0; i < visit.getGroupCount(); i++) {
+            if ("SIDE_EFFECTS".equals(visit.getGroup(i).reason) && !noticeAcknowledged) {
+                throw new SafetyGateException("Acknowledge the side-effects notice: refer the patient to the prescriber.");
             }
-            action = "RECYCLED_POLYMER_STREAM";
         }
 
-        String wastageCategory = ReturnRecord.computeWastageCategory(condition, expiry);
-        ReturnRecord record = new ReturnRecord(slipId, date, staff.getStaffId(), reason, condition, expiry,
-                wastageCategory, needleCount, penCount, needleAttached, sharpsId, penBodyId, counselled, action, aiUsed);
+        VisitPlan plan;
+        try {
+            plan = planVisit(recs, day);
+        } catch (ContainerFullException e) {
+            if ("containers".equals(e.getContainerId())) throw new ValidationException("full", e.getMessage());
+            throw e;
+        }
+        int attached = 0;
+        for (int i = 0; i < recs.length; i++) if (recs[i].incidentType != null) attached++;
+        if (returnCount + recs.length > MAX_RETURNS) throw new ValidationException("full", "The returns list is full (maximum " + MAX_RETURNS + ").");
+        if (incidentCount + attached > MAX_INCIDENTS) throw new ValidationException("full", "The incidents list is full (maximum " + MAX_INCIDENTS + ").");
+        if (plan.needsReplacement() && (confirm == null || !confirm.confirm(plan))) {
+            throw new ValidationException("replacement_declined", "Replacement not confirmed. Nothing was saved; the visit stays pending.");
+        }
 
-        addReturn(record);
-        saveAll();
-        return record;
+        Snap snap = snapshot();
+        int returns0 = returnCount, incidents0 = incidentCount;
+        try {
+            addVisitRecords(plan, recs, day, staff.getStaffId(), counselled, aiUsed, note);
+            saveAll();
+        } catch (ContainerFullException | IOException | RuntimeException e) {
+            undoVisit(snap, returns0, incidents0);
+            throw e;
+        }
+
+        if (!walkIn && !fileManager.removePending(visitNo, day) && !fileManager.removePending(visitNo, day)) {
+            undoVisit(snap, returns0, incidents0);
+            try {
+                saveAll();
+            } catch (IOException again) {
+                // the records are on disk: make memory match, and refuse a second completion
+                try { addVisitRecords(plan, recs, day, staff.getStaffId(), counselled, aiUsed, note); }
+                catch (ContainerFullException | RuntimeException cannot) { throw new IllegalStateException("Memory no longer matches the saved files; restart the program.", cannot); }
+                markRecorded(day, visitNo);
+                throw new IOException("The records ARE saved, but visit " + visitNo + " is still in the pending list. Cancel visit " + visitNo
+                        + " (do not complete it again). " + again.getMessage(), again);
+            }
+            throw new IOException("Could not remove visit " + visitNo + " from the pending list. Nothing was recorded.");
+        }
+
+        ReturnRecord[] outR = new ReturnRecord[recs.length];
+        for (int i = 0; i < recs.length; i++) outR[i] = returns[returns0 + i];
+        IncidentRecord[] outI = new IncidentRecord[incidentCount - incidents0];
+        for (int i = 0; i < outI.length; i++) outI[i] = incidents[incidents0 + i];
+        if (walkIn) {
+            try { visitNo = fileManager.nextVisitNumber(day); }
+            catch (ValidationException e) { visitNo = null; fileManager.addWarning("The walk-in was saved but could not be given a visit number."); }
+        }
+        return new VisitResult(visitNo, outR, outI, plan);
+    }
+
+    /** Cancels a pending visit: deletes it from pending.txt; nothing else changes (spec P6). */
+    public void cancelVisit(String visitNo, LocalDate date) throws ValidationException {
+        String day = date.toString();
+        if (visitNo == null || fileManager.findPending(visitNo, day) == null) throw new ValidationException("No pending visit found.");
+        if (!fileManager.removePending(visitNo, day)) throw new ValidationException("server", "Could not cancel the visit. Nothing was changed.");
+        unmarkRecorded(day, visitNo);
     }
 
     // =========================================================================

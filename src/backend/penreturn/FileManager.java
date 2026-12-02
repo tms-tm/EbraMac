@@ -996,6 +996,8 @@ public class FileManager {
     // =========================================================================
 
     public static final int MAX_PENDING = 50;
+    /** Test hook: runs at the start of removePending. */
+    Runnable beforeRemovePending;
     private static final Object PENDING_LOCK = new Object();
 
     /** What one read of pending.txt found. */
@@ -1124,6 +1126,16 @@ public class FileManager {
         }
     }
 
+    /** Gives out the next visit number (for a walk-in completed without being pending). Never reused today. */
+    public String nextVisitNumber(String today) throws ValidationException {
+        synchronized (PENDING_LOCK) {
+            PendingFile pf = readPending(today);
+            pf.lastNumber++;
+            if (!writePending(pf, today)) throw new ValidationException("server", "Could not save. Nothing was changed.");
+            return String.format("V-%03d", pf.lastNumber);
+        }
+    }
+
     public PendingReturn findPending(String visitNo, String today) {
         synchronized (PENDING_LOCK) {
             PendingFile pf = readPending(today);
@@ -1135,6 +1147,7 @@ public class FileManager {
     /** Deletes a pending visit (cancel, or after it is completed). False if there is no such visit. */
     public boolean removePending(String visitNo, String today) {
         synchronized (PENDING_LOCK) {
+            if (beforeRemovePending != null) beforeRemovePending.run();
             PendingFile pf = readPending(today);
             int at = -1;
             for (int i = 0; i < pf.count; i++) if (pf.visits[i].getVisitNo().equalsIgnoreCase(visitNo)) at = i;
@@ -1156,31 +1169,6 @@ public class FileManager {
             if (at < 0) throw new ValidationException("No pending visit found.");
             pf.visits[at] = changed;
             if (!writePending(pf, today)) throw new ValidationException("server", "Could not save. Nothing was changed.");
-        }
-    }
-
-    /**
-     * Takes one group out of a visit once its return has been saved, and subtracts the loose needles that
-     * were recorded on that return (0 when the group had a needle attached: they wait for the next group).
-     * A needle-only visit, or one with nothing left, is deleted; loose needles left after the last group
-     * keep the visit as a needle-only visit. False if the visit or group is not found or the save fails.
-     */
-    public boolean consumePendingGroup(String visitNo, int groupIndex, int needlesRecorded, String today) {
-        synchronized (PENDING_LOCK) {
-            PendingFile pf = readPending(today);
-            int at = -1;
-            for (int i = 0; i < pf.count; i++) if (pf.visits[i].getVisitNo().equalsIgnoreCase(visitNo)) at = i;
-            if (at < 0) return false;
-            PendingReturn p = pf.visits[at];
-            if (groupIndex < 0 || (groupIndex >= p.getGroupCount() && !p.isNeedleOnly())) return false;
-            boolean wasNeedleOnly = p.isNeedleOnly();
-            p.removeGroup(groupIndex);
-            p.setLooseNeedles(Math.max(0, p.getLooseNeedles() - needlesRecorded));
-            if (wasNeedleOnly || (p.getGroupCount() == 0 && p.getLooseNeedles() == 0)) {
-                for (int i = at; i < pf.count - 1; i++) pf.visits[i] = pf.visits[i + 1];
-                pf.visits[--pf.count] = null;
-            }
-            return writePending(pf, today);
         }
     }
 

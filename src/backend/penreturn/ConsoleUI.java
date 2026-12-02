@@ -103,7 +103,7 @@ public class ConsoleUI {
         while (active) {
             renderer.renderHeader(app.getBranchId(), pharmacist.getName(), pharmacist.getRole());
             String[] options = new String[]{
-                "1. Process New Pen Return (4-Step TUI Flow & Safety Gate)",
+                "1. Pending Visits / Walk-in Return (Safety Checks & Complete)",
                 "2. Dedicated Patient Counselling Module",
                 "3. View Storage Container Capacity & Status",
                 "4. Mark Container Ready / Sealed for Pickup",
@@ -142,239 +142,197 @@ public class ConsoleUI {
         }
     }
 
+    /** Pending visits for today, or a walk-in (spec P1/P2). */
     private void processNewReturn(Pharmacist pharmacist) {
-        renderer.renderSectionStep(1, 4, "Return Device & Expiry Details");
-
-        int penCount = reader.readInt("Enter number of pen devices being returned (1-50): ", 1, 50);
-
-        System.out.println("\nSelect Return Reason:");
-        System.out.println("  1. SIDE_EFFECTS     - Adverse reactions / intolerance");
-        System.out.println("  2. DOSE_CHANGE      - Regimen or dosage adjustment by prescriber");
-        System.out.println("  3. EXPIRED          - Product reached expiration date");
-        System.out.println("  4. NO_LONGER_NEEDED - Condition resolved / therapy ended");
-        System.out.println("  5. OTHER            - Other non-standard circumstances");
-        int reasonChoice = reader.readInt("Select Reason (1-5): ", 1, 5);
-        String reason = "OTHER";
-        switch (reasonChoice) {
-            case 1: reason = "SIDE_EFFECTS"; break;
-            case 2: reason = "DOSE_CHANGE"; break;
-            case 3: reason = "EXPIRED"; break;
-            case 4: reason = "NO_LONGER_NEEDED"; break;
-            case 5: reason = "OTHER"; break;
-        }
-
-        System.out.println("\nSelect Device Condition:");
-        System.out.println("  1. EMPTY    - Fully discharged medicine reservoir");
-        System.out.println("  2. PARTIAL  - Reservoir contains residual insulin");
-        System.out.println("  3. UNOPENED - Device intact in packaging/cap unopened");
-        int condChoice = reader.readInt("Select Condition (1-3): ", 1, 3);
-        String condition = condChoice == 1 ? "EMPTY" : (condChoice == 2 ? "PARTIAL" : "UNOPENED");
-
-        System.out.println("\nSelect Expiry Status:");
-        System.out.println("  1. UNEXPIRED - Printed expiry date is in the future");
-        System.out.println("  2. EXPIRED   - Past printed expiry date");
-        System.out.println("  3. UNKNOWN   - Label missing, illegible, or unstated");
-        int expChoice = reader.readInt("Select Expiry (1-3): ", 1, 3);
-        String expiry = expChoice == 1 ? "UNEXPIRED" : (expChoice == 2 ? "EXPIRED" : "UNKNOWN");
-
-        String derivedWastage = ReturnRecord.computeWastageCategory(condition, expiry);
-        System.out.println("-> Derived Clinical Wastage Classification: " + renderer.color(derivedWastage, "\u001B[33m"));
-
-        String rawNote = reader.readOptional("Enter optional clinical observation note (or Enter to skip): ", 120);
-        String maskedNote = ClinicalValidator.maskSensitiveNumbers(rawNote);
-
-        // ---------------------------------------------------------------------
-        // STEP 2: NEEDLE-SAFETY GATE
-        // ---------------------------------------------------------------------
-        renderer.renderSectionStep(2, 4, "Clinical Needle-Safety Verification Gate");
-        System.out.println("Mandatory clinical checklist before handling:");
-        System.out.println("  [1] Are needles removed from pen devices?");
-        System.out.println("  [2] Are detached needles deposited into rigid sharps container?");
-        System.out.println("  [3] Are pen casings clean, dry, and bagged?");
-        System.out.println("  [4] Visual inspection completed by attending pharmacist.");
-
-        boolean needleRemoved = reader.readYesNo("\nConfirm needles have been safely removed from all pens? (Y/N): ");
-        boolean needleAttached = !needleRemoved;
-        int needleCount = 0;
-        String incidentNote = "";
-
-        SharpsContainer targetSharps = null;
-        PenBodyContainer targetPenBody = null;
-
-        if (needleAttached) {
-            renderer.renderPanel("CRITICAL SAFETY ALERT: ATTACHED NEEDLE DETECTED", new String[]{
-                "POLICY: UMMC/UM WIX1002 'NEVER REFUSE' CLINICAL DISPOSAL MANDATE",
-                "Patient must NEVER be turned away with an unshielded needle.",
-                "Action: Route the entire assembly (pen body + needle) to rigid Sharps container.",
-                "All " + penCount + " unit(s) will be counted as biohazard sharps items."
-            });
-
-            try {
-                targetSharps = app.getActiveSharpsContainer(penCount);
-            } catch (ContainerFullException cfe) {
-                targetSharps = handleSharpsContainerFull(penCount);
-                if (targetSharps == null) {
-                    renderer.printError("Intake cancelled: Sharps container unavailable.");
-                    return;
-                }
-            }
-
-            needleCount = penCount;
-            System.out.println("Mandatory incident documentation:");
-            incidentNote = reader.readNonEmpty("Enter incident observation note (NRIC will be masked): ", 140);
-            incidentNote = ClinicalValidator.maskSensitiveNumbers(incidentNote);
-
+        LocalDate today = LocalDate.now();
+        int[] n = new int[1];
+        PendingReturn[] rows = app.getFileManager().loadPending(n, today.toString());
+        renderer.renderSectionStep(1, 1, "Pending Visits and Walk-in Returns");
+        if (rows.length == 0) System.out.println("No pending visits today.");
+        for (int i = 0; i < rows.length; i++) System.out.println("  " + visitLine(rows[i]));
+        System.out.println("Type a visit number (e.g. V-001), W for a walk-in, or 0 to go back.");
+        String in = reader.readNonEmpty("Visit > ", 12).trim();
+        if (in.equals("0")) return;
+        PendingReturn visit = null;
+        if (in.equalsIgnoreCase("W")) {
+            visit = new PendingReturn("en", 0);
         } else {
-            needleCount = reader.readInt("Enter number of detached needles deposited into sharps container: ", 0, 100);
+            for (int i = 0; i < rows.length && visit == null; i++) if (rows[i].getVisitNo().equalsIgnoreCase(in)) visit = rows[i];
+            if (visit == null) { renderer.printError("No pending visit found."); return; }
+        }
+        runVisit(pharmacist, visit, today);
+    }
 
-            if (needleCount > 0) {
-                try {
-                    targetSharps = app.getActiveSharpsContainer(needleCount);
-                } catch (ContainerFullException cfe) {
-                    targetSharps = handleSharpsContainerFull(needleCount);
-                    if (targetSharps == null) {
-                        renderer.printError("Intake cancelled: Sharps container unavailable.");
-                        return;
-                    }
-                }
+    private static String visitLine(PendingReturn p) {
+        int pens = 0;
+        for (int g = 0; g < p.getGroupCount(); g++) pens += p.getGroup(g).penCount;
+        return (p.getVisitNo().isEmpty() ? "Walk-in" : p.getVisitNo()) + " | groups: " + p.getGroupCount() + " | pens: " + pens + " | loose needles: " + p.getLooseNeedles();
+    }
+
+    private PendingReturn.Group readGroup() {
+        String needle = reader.readChoice("Needle still attached? [YES, NO, UNSURE]: ", PendingReturn.NEEDLE_ANSWERS);
+        int pens = reader.readInt("Number of pens in this group (1-20): ", 1, PendingReturn.MAX_PENS);
+        String cond = reader.readChoice("Condition [EMPTY, PARTIAL, UNOPENED]: ", PendingReturn.CONDITIONS);
+        String exp = "NONE";
+        if (!cond.equals("EMPTY")) exp = reader.readNonEmpty("Expiry month YYYY-MM, or UNREADABLE: ", 10).toUpperCase();
+        String reason = reader.readChoice("Reason [SIDE_EFFECTS, DOSE_CHANGE, EXPIRED, NO_LONGER_NEEDED, OTHER]: ", PendingReturn.REASONS);
+        return new PendingReturn.Group(needle, pens, cond, exp, reason);
+    }
+
+    /** Edit loop for one visit; leaves when the visit is completed or cancelled, or the pharmacist goes back. */
+    private void runVisit(Pharmacist pharmacist, PendingReturn visit, LocalDate today) {
+        boolean walkIn = visit.getVisitNo().isEmpty();
+        while (true) {
+            renderer.renderSectionStep(1, 3, (walkIn ? "Walk-in return" : "Visit " + visit.getVisitNo()) + ": check the details");
+            System.out.println("Loose needles: " + visit.getLooseNeedles() + (visit.isNeedleOnly() ? "  (needles only, no pens)" : ""));
+            for (int i = 0; i < visit.getGroupCount(); i++) {
+                PendingReturn.Group g = visit.getGroup(i);
+                System.out.println("  Group " + (i + 1) + ": " + g.penCount + " pen(s) | needle " + g.needle + " | " + g.condition
+                        + " | expiry " + g.expiryMonth + " | " + g.reason);
             }
-
-            if (penCount > 0) {
-                try {
-                    targetPenBody = app.getActivePenBodyContainer(penCount);
-                } catch (ContainerFullException cfe) {
-                    targetPenBody = handlePenBodyContainerFull(penCount);
-                    if (targetPenBody == null) {
-                        renderer.printError("Intake cancelled: Pen-body container unavailable.");
+            System.out.println("\n  1. Continue: safety checks and complete");
+            System.out.println("  2. Change loose needles");
+            System.out.println("  3. Add a group of pens (max " + PendingReturn.MAX_GROUPS + ")");
+            System.out.println("  4. Change a group");
+            System.out.println("  5. Remove a group");
+            if (!walkIn) System.out.println("  6. Cancel this visit (deletes it)");
+            System.out.println("  0. Back (nothing is saved)");
+            int c = reader.readInt("Choice > ", 0, walkIn ? 5 : 6);
+            try {
+                if (c == 0) return;
+                else if (c == 1) { if (finishVisit(pharmacist, visit, today)) return; }
+                else if (c == 2) visit.setLooseNeedles(reader.readInt("Loose needles (0-100): ", 0, PendingReturn.MAX_NEEDLES));
+                else if (c == 3) visit.addGroup(readGroup());
+                else if (c >= 4 && c <= 5 && visit.getGroupCount() == 0) renderer.printError("There are no groups.");
+                else if (c == 4) {
+                    int k = reader.readInt("Group number: ", 1, visit.getGroupCount()) - 1;
+                    PendingReturn.Group g = readGroup();
+                    visit.removeGroup(k);
+                    visit.addGroup(g); // moves to the end; the order only decides which group carries the loose needles
+                } else if (c == 5) visit.removeGroup(reader.readInt("Group number: ", 1, visit.getGroupCount()) - 1);
+                else if (c == 6) {
+                    if (reader.readYesNo("Cancel visit " + visit.getVisitNo() + "? It will be deleted. (Y/N): ")) {
+                        app.cancelVisit(visit.getVisitNo(), today);
+                        renderer.printSuccess("Visit " + visit.getVisitNo() + " cancelled.");
                         return;
                     }
                 }
+            } catch (ValidationException e) {
+                renderer.printError(e.getMessage());
             }
         }
+    }
 
-        // ---------------------------------------------------------------------
-        // STEP 3: CLINICAL COUNSELLING & AI ADVISORY
-        // ---------------------------------------------------------------------
-        renderer.renderSectionStep(3, 4, "Patient Adherence Counselling Module");
-        boolean counselled = false;
+    /** Safety checks, counselling, preview and the final confirm. True when the visit was completed. */
+    private boolean finishVisit(Pharmacist pharmacist, PendingReturn visit, LocalDate today) {
+        for (int i = 0; i < visit.getGroupCount(); i++) {
+            PendingReturn.Group g = visit.getGroup(i);
+            if ("UNSURE".equals(g.needle)) {
+                g.needle = reader.readYesNo("Group " + (i + 1) + ": is the needle still attached to the pens? (Y/N): ") ? "YES" : "NO";
+            }
+        }
+        VisitPlan plan;
+        try {
+            plan = app.previewVisit(visit, today);
+        } catch (ValidationException e) {
+            renderer.printError(e.getMessage() + (e.getGroup() >= 0 ? " (group " + (e.getGroup() + 1) + ")" : ""));
+            return false;
+        } catch (ContainerFullException e) {
+            renderer.printError(e.getMessage());
+            return false;
+        }
+
+        // Safety checks (ticked by hand)
+        renderer.renderSectionStep(2, 3, "Safety Checks");
+        SafetyChecks need = SafetyChecks.required(plan.records);
+        SafetyChecks checks = new SafetyChecks();
+        boolean attached = false;
+        for (int i = 0; i < plan.records.length; i++) if (plan.records[i].needleAttached) attached = true;
+        if (attached) {
+            renderer.renderPanel("NEEDLE ATTACHED: NEVER REFUSE", new String[]{
+                "Accept the pens. The whole pen with its needle goes into the rigid sharps container.",
+                "One incident is recorded for each such group."});
+        }
+        if (need.needlesRemoved) checks.needlesRemoved = reader.readYesNo("Needles removed from the pens? (Y/N): ");
+        if (need.needlesInSharps) checks.needlesInSharps = reader.readYesNo("Needles put in the rigid sharps container? (Y/N): ");
+        if (need.penBodiesBagged) checks.penBodiesBagged = reader.readYesNo("Pen bodies bagged and dry? (Y/N): ");
+        if (need.wholePenInSharps) checks.wholePenInSharps = reader.readYesNo("Whole pens with needles placed in the rigid sharps container? (Y/N): ");
+        checks.visualInspection = reader.readYesNo("Visual inspection done by the pharmacist? (Y/N): ");
+        String incidentNote = "";
+        if (need.wholePenInSharps) {
+            incidentNote = reader.readLine("Optional incident note (max 140 characters; do not enter names or personal details): ");
+        }
+
+        // Counselling
+        renderer.renderSectionStep(3, 3, "Counselling");
+        boolean sideEffects = false;
+        for (int i = 0; i < visit.getGroupCount(); i++) if ("SIDE_EFFECTS".equals(visit.getGroup(i).reason)) sideEffects = true;
+        boolean notice = false;
+        if (sideEffects) {
+            renderer.renderPanel("MANDATORY CLINICAL PROTOCOL: ADVERSE REACTION", new String[]{
+                "Refer the patient to their prescribing clinician.",
+                "Do NOT recommend dosage adjustment, skipping or stopping."});
+            notice = reader.readYesNo("Referral notice read and acknowledged? (Y/N): ");
+        }
+        boolean counselled = reader.readYesNo("Counselled the patient? (Y/N): ");
         boolean aiUsed = false;
-
-        boolean wantCounselling = reader.readYesNo("Conduct clinical counselling consultation with patient? (Y/N): ");
-        if (wantCounselling) {
-            counselled = true;
-
-            // Non-overridable Prescriber Referral Notice for SIDE_EFFECTS
-            if ("SIDE_EFFECTS".equalsIgnoreCase(reason)) {
-                renderer.renderPanel("MANDATORY CLINICAL PROTOCOL: ADVERSE REACTION", new String[]{
-                    "CRITICAL NOTICE: Refer patient immediately to their prescribing clinician.",
-                    "Pharmacist mandate: DO NOT recommend dosage adjustment, change units, or stop.",
-                    "Ensure patient has physician contact details for therapeutic review."
-                });
-            }
-
-            boolean askAi = reader.readYesNo("Query AI Assistant for 3 targeted adherence counselling questions? (Y/N): ");
-            String slipIdPreview = app.generateSlipId();
-
-            if (askAi) {
-                System.out.println("Connecting to ILMU AI Advisory Service (5s connect / 8s read timeout)...");
+        if (counselled && visit.getGroupCount() > 0 && reader.readYesNo("Get 3 suggested questions from the AI assistant? (Y/N): ")) {
+            PendingReturn.Group g = visit.getGroup(0);
+            String status = g.expiryStatus(today);
+            try {
+                String[] questions = app.getAiHelper().generateCounsellingQuestions(g.reason, g.condition, status, "");
+                aiUsed = true;
+                renderer.renderPanel("AI SUGGESTED QUESTIONS", questions);
                 try {
-                    String[] questions = app.getAiHelper().generateCounsellingQuestions(reason, condition, expiry, maskedNote);
-                    aiUsed = true;
-                    renderer.renderPanel("ILMU AI ADVISORY - 3 CLINICAL COUNSELLING QUESTIONS", questions);
-
-                    // Append to audit log
-                    String summary = "Reason=" + reason + ", Cond=" + condition + ", Exp=" + expiry + ", Note=" + maskedNote;
-                    String formattedReply = questions[0] + "\n" + questions[1] + "\n" + questions[2];
-                    try {
-                        app.getFileManager().appendAiLog(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
-                                slipIdPreview, summary, formattedReply);
-                    } catch (IOException ioe) {
-                        renderer.printWarning("The AI audit log could not be saved: " + ioe.getMessage());
-                    }
-
-                } catch (AIServiceException ase) {
-                    renderer.printWarning("AI Service Notice: " + ase.getMessage());
-                    System.out.println("Engaging mandatory 5-step clinical counselling fallback checklist:");
-                    String[] fallback = AIHelper.getHardcodedChecklist();
-                    renderer.renderPanel("STANDARD 5-STEP CLINICAL COUNSELLING CHECKLIST", fallback);
-                    aiUsed = false;
+                    app.getFileManager().appendAiLog(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME), app.generateSlipId(),
+                            "Reason=" + g.reason + ", Cond=" + g.condition + ", Exp=" + status, questions[0] + "\n" + questions[1] + "\n" + questions[2]);
+                } catch (IOException ioe) {
+                    renderer.printWarning("The AI audit log could not be saved: " + ioe.getMessage());
                 }
-            } else {
-                System.out.println("Engaging standard 5-step clinical counselling checklist:");
-                String[] fallback = AIHelper.getHardcodedChecklist();
-                renderer.renderPanel("STANDARD 5-STEP CLINICAL COUNSELLING CHECKLIST", fallback);
+            } catch (AIServiceException ase) {
+                renderer.printWarning("AI Service Notice: " + ase.getMessage());
+                renderer.renderPanel("STANDARD 5-STEP CLINICAL COUNSELLING CHECKLIST", AIHelper.getHardcodedChecklist());
             }
+        } else if (counselled) {
+            renderer.renderPanel("STANDARD 5-STEP CLINICAL COUNSELLING CHECKLIST", AIHelper.getHardcodedChecklist());
         }
 
-        // ---------------------------------------------------------------------
-        // STEP 4: CONFIRM & RECEIPT
-        // ---------------------------------------------------------------------
-        renderer.renderSectionStep(4, 4, "Transaction Verification & Slip Generation");
-        String slipId = app.generateSlipId();
-        String today = LocalDate.now().toString();
-
-        String[] summaryLines = new String[]{
-            "Receipt Slip ID:          " + slipId,
-            "Intake Date:              " + today,
-            "Attending Pharmacist:     " + pharmacist.getName() + " (" + pharmacist.getStaffId() + ")",
-            "Pen Units Returned:       " + penCount,
-            "Needles Returned:         " + needleCount,
-            "Needle Attached Breach:   " + (needleAttached ? "YES (Enforced Never-Refuse to Sharps)" : "NO (Clean Separation)"),
-            "Clinical Wastage Class:   " + derivedWastage,
-            "Target Sharps Container:  " + (targetSharps != null ? targetSharps.getContainerId() : "N/A"),
-            "Target Pen-Body Stream:   " + (targetPenBody != null ? targetPenBody.getContainerId() : (needleAttached ? "ROUTED_TO_SHARPS" : "N/A")),
-            "Counselling Session:      " + (counselled ? "COMPLETED" : "DECLINED"),
-            "AI Advisory Engaged:      " + (aiUsed ? "YES" : "NO")
-        };
-        renderer.renderPanel("RETURN TRANSACTION PREVIEW", summaryLines);
-
-        boolean confirm = reader.readYesNo("\nCommit this return transaction to secure ledger? (Y/N): ");
-        if (!confirm) {
-            renderer.printWarning("Return transaction cancelled. No data or container counts were modified.");
-            return;
+        // Bin cards and confirm. Nothing is sealed or saved before this final yes.
+        String[] lines = new String[plan.records.length + plan.replacements.length + 1];
+        int k = 0;
+        for (int i = 0; i < plan.records.length; i++) {
+            BuiltRecord b = plan.records[i];
+            lines[k++] = "Record " + (i + 1) + ": " + b.action + " | sharps " + b.sharpsItems() + " -> " + (plan.sharpsIds[i] != null ? plan.sharpsIds[i] : "N/A")
+                    + " | pen bodies " + b.penBodyItems() + " -> " + (plan.penBodyIds[i] != null ? plan.penBodyIds[i] : "N/A") + " | wastage " + b.wastage;
         }
-
+        for (int i = 0; i < plan.replacements.length; i++) {
+            VisitPlan.Replacement r = plan.replacements[i];
+            lines[k++] = "Container " + (r.oldId != null ? r.oldId : "(none)") + " can't fit these items. Replace it with " + r.newId + ", then confirm.";
+        }
+        lines[k++] = "Counselled: " + (counselled ? "YES" : "NO") + " | AI used: " + (aiUsed ? "YES" : "NO");
+        renderer.renderPanel("VISIT PREVIEW (nothing saved yet)", java.util.Arrays.copyOf(lines, k));
+        if (!plan.needsReplacement() && !reader.readYesNo("Complete this visit? (Y/N): ")) {
+            renderer.printWarning("Not completed. Nothing was saved.");
+            return false;
+        }
         try {
-            ReturnRecord record = app.processReturnIntake(slipId, today, pharmacist, reason, condition, expiry,
-                    penCount, needleCount, needleAttached, incidentNote, counselled, aiUsed,
-                    targetSharps, targetPenBody);
-
-            renderer.printSuccess("Transaction committed successfully to persistent storage!");
-            System.out.println(record);
+            VisitResult res = app.completeVisit(visit, pharmacist, today, checks, notice, counselled, aiUsed, incidentNote,
+                    p -> reader.readYesNo("Replace the container(s) listed above and complete the visit? (Y/N): "));
+            renderer.printSuccess("Visit completed" + (res.visitNo != null ? " (" + res.visitNo + ")" : "") + ".");
+            for (int i = 0; i < res.records.length; i++) {
+                ReturnRecord r = res.records[i];
+                System.out.println("  " + r.getSlipId() + " | sharps " + r.getSharpsContainerId() + " | pen bodies " + r.getPenBodyContainerId() + " | " + r.getWastageCategory());
+            }
             reader.readLine("\nPress Enter to return to menu...");
-
-        } catch (Exception e) {
-            renderer.printError("Failed to record return transaction: " + e.getMessage());
+            return true;
+        } catch (SafetyGateException e) {
+            renderer.printError("Safety check: " + e.getMessage());
+        } catch (ValidationException | ContainerFullException e) {
+            renderer.printError(e.getMessage());
+        } catch (IOException e) {
+            renderer.printError("Could not save: " + e.getMessage());
         }
-    }
-
-    private SharpsContainer handleSharpsContainerFull(int count) {
-        return (SharpsContainer) replaceFullContainer(true, count);
-    }
-
-    private PenBodyContainer handlePenBodyContainerFull(int count) {
-        return (PenBodyContainer) replaceFullContainer(false, count);
-    }
-
-    /** The ACTIVE bin cannot take count items: with a yes, seal it and use the system's replacement (spec 5.4). */
-    private CollectionContainer replaceFullContainer(boolean sharps, int count) {
-        String name = sharps ? "Sharps" : "Pen-Body";
-        renderer.printWarning("Active " + name + " container is full or cannot accept " + count + " items.");
-        if (!reader.readYesNo("Seal it and open the replacement " + name + " container? (Y/N): ")) return null;
-        try {
-            CollectionContainer old = null;
-            for (int i = 0; i < app.getContainerCount() && old == null; i++) {
-                CollectionContainer c = app.getContainers()[i];
-                if ((c instanceof SharpsContainer) == sharps && "ACTIVE".equalsIgnoreCase(c.getStatus())) old = c;
-            }
-            if (old == null) return null;
-            CollectionContainer fresh = app.sealContainer(old.getContainerId(), LocalDate.now().toString());
-            renderer.printSuccess("Sealed " + old.getContainerId() + ". New active container: " + fresh.getContainerId());
-            return fresh.canAccept(count) ? fresh : null;
-        } catch (ValidationException | ContainerFullException | IOException e) {
-            renderer.printError("Could not open the replacement container: " + e.getMessage());
-            return null;
-        }
+        return false;
     }
 
     private void runDedicatedCounselling(Staff staff) {

@@ -191,7 +191,7 @@ public class GuiUI {
 
     private String[][] navItems() {
         if (isPharmacist()) return new String[][]{
-                {"pending", "Pending visits"}, {"newreturn", "New return"}, {"containers", "Containers"},
+                {"pending", "Pending visits"}, {"newreturn", "Walk-in return"}, {"containers", "Containers"},
                 {"returns", "Returns"}, {"counsel", "Counselling"}, {"guide", "Patient guide"}};
         if (isManager()) return new String[][]{
                 {"containers", "Containers"}, {"reports", "Reports"}, {"returns", "Returns"}, {"pending", "Pending visits"}};
@@ -333,7 +333,7 @@ public class GuiUI {
             int r = table.getSelectedRow();
             if (r < 0) { start.setEnabled(false); cancel.setEnabled(false); return; }
             fillPendingDetail(detail, rows[r]);
-            start.setEnabled(!rows[r].isNeedleOnly());
+            start.setEnabled(true);
             cancel.setEnabled(true);
         });
         start.addActionListener(e -> {
@@ -345,7 +345,8 @@ public class GuiUI {
             if (r < 0) return;
             if (JOptionPane.showConfirmDialog(frame, "Cancel visit " + rows[r].getVisitNo() + "? It will be deleted.",
                     "Cancel visit", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
-            if (!app.getFileManager().removePending(rows[r].getVisitNo(), today())) fail("Could not cancel the visit.");
+            try { app.cancelVisit(rows[r].getVisitNo(), LocalDate.now()); }
+            catch (ValidationException ex) { fail(ex.getMessage()); }
             show("pending");
         });
 
@@ -363,7 +364,7 @@ public class GuiUI {
         Ui.add(s, Ui.heading("Visit " + p.getVisitNo()));
         Ui.add(s, Ui.muted(langLabel(p.getLanguage()) + " · " + p.getLooseNeedles() + " loose needle(s)"));
         if (p.isNeedleOnly()) {
-            Ui.add(s, Ui.para("Needles only, no pens. Needle-only visits are completed with the new return rules.", 290));
+            Ui.add(s, Ui.para("Needles only, no pens.", 290));
         }
         LocalDate day = LocalDate.now();
         for (int i = 0; i < p.getGroupCount(); i++) {
@@ -443,70 +444,126 @@ public class GuiUI {
     }
 
     // =====================================================================
-    // NEW RETURN (one page instead of a 4-step wizard)
+    // COMPLETE A VISIT (a pending visit, or a walk-in the pharmacist builds)
+    // Nothing is sealed or saved until "Complete visit" and the replacement confirmation.
     // =====================================================================
 
-    private JComponent newReturnPage(final PendingReturn from) {
-        JPanel form = Ui.stack(16);
+    private static PendingReturn copyVisit(PendingReturn from) {
+        PendingReturn v = new PendingReturn(from == null ? "en" : from.getLanguage(), from == null ? 0 : from.getLooseNeedles());
+        if (from == null) return v;
+        v.setVisit(from.getVisitNo(), from.getDate());
+        for (int i = 0; i < from.getGroupCount(); i++) {
+            PendingReturn.Group g = from.getGroup(i);
+            try { v.addGroup(new PendingReturn.Group(g.needle, g.penCount, g.condition, g.expiryMonth, g.reason)); }
+            catch (ValidationException ignored) { /* a saved visit already has at most 5 groups */ }
+        }
+        return v;
+    }
 
-        if (from != null) {
-            Ui.add(form, Ui.notice("From pending visit " + from.getVisitNo() + " (group 1 of " + from.getGroupCount() + ")",
-                    "Entered by the patient on the pharmacy screen. Check every answer with the patient. Needles and the other groups stay in the visit until their returns are saved.",
+    private static String groupText(int i, PendingReturn.Group g) {
+        String needle = "YES".equals(g.needle) ? "needle attached" : "NO".equals(g.needle) ? "no needle attached" : "not sure about the needle";
+        String exp = "NONE".equals(g.expiryMonth) ? "" : " · expiry " + ("UNREADABLE".equals(g.expiryMonth) ? "unreadable" : g.expiryMonth);
+        return "Group " + (i + 1) + ": " + g.penCount + " pen(s) · " + conditionLabel(g.condition) + exp + " · " + reasonLabel(g.reason) + " · " + needle;
+    }
+
+    /** Asks for one group of pens; null if cancelled or incomplete. */
+    private PendingReturn.Group groupDialog(PendingReturn.Group g) {
+        final Ui.Choice needle = new Ui.Choice(new String[]{"YES", "NO", "UNSURE"}, new String[]{"Needle attached", "No needle", "Not sure"});
+        final JSpinner pens = Ui.number(g != null ? g.penCount : 1, 1, PendingReturn.MAX_PENS);
+        final Ui.Choice cond = new Ui.Choice(CONDITIONS, CONDITION_LABELS);
+        final Ui.Choice reason = new Ui.Choice(REASONS, REASON_LABELS);
+        final JTextField month = Ui.field(8);
+        final JCheckBox unreadable = new JCheckBox("Cannot read the expiry date");
+        unreadable.setOpaque(false);
+        if (g != null) {
+            needle.setValue(g.needle);
+            cond.setValue(g.condition);
+            reason.setValue(g.reason);
+            if ("UNREADABLE".equals(g.expiryMonth)) unreadable.setSelected(true);
+            else if (!"NONE".equals(g.expiryMonth)) month.setText(g.expiryMonth);
+        }
+        JPanel p = Ui.stack(10);
+        Ui.add(p, Ui.labelled("Needle still attached?", needle));
+        Ui.add(p, Ui.labelled("Pens in this group", pens));
+        Ui.add(p, Ui.labelled("Condition", cond));
+        Ui.add(p, Ui.labelled("Expiry month (YYYY-MM, not needed for empty pens)", month));
+        Ui.add(p, unreadable);
+        Ui.add(p, Ui.labelled("Why are they returned?", reason));
+        if (JOptionPane.showConfirmDialog(frame, p, g == null ? "Add group" : "Change group", JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return null;
+        if (needle.getValue() == null || cond.getValue() == null || reason.getValue() == null) {
+            fail("Answer the needle question, the condition and the reason.");
+            return null;
+        }
+        String exp = "EMPTY".equals(cond.getValue()) ? "NONE" : unreadable.isSelected() ? "UNREADABLE" : month.getText().trim();
+        return new PendingReturn.Group(needle.getValue(), (Integer) pens.getValue(), cond.getValue(), exp, reason.getValue());
+    }
+
+    private JComponent newReturnPage(final PendingReturn from) {
+        final boolean walkIn = from == null;
+        final PendingReturn visit = copyVisit(from);
+        final JPanel form = Ui.stack(16);
+
+        if (walkIn) {
+            Ui.add(form, Ui.notice("Walk-in return", "Add the pens and loose needles the patient brought. The visit number is given when it is completed.",
+                    Ui.ACCENT_DARK, Ui.ACCENT_SOFT));
+        } else {
+            Ui.add(form, Ui.notice("Pending visit " + visit.getVisitNo(),
+                    "Entered by the patient on the pharmacy screen. Check every answer with the patient and correct anything that is wrong.",
                     Ui.ACCENT_DARK, Ui.ACCENT_SOFT));
         }
 
-        // 1. The pens
-        JPanel pens = Ui.card(new BorderLayout());
-        JPanel ps = Ui.stack(14);
-        Ui.add(ps, Ui.heading("1  Pens"));
-        final JSpinner penCount = Ui.number(from != null && from.getGroupCount() > 0 ? Math.min(50, from.getGroup(0).penCount) : 1, 1, 50);
-        Ui.add(ps, Ui.labelled("How many pens?", penCount));
-        final Ui.Choice reason = new Ui.Choice(REASONS, REASON_LABELS);
-        Ui.add(ps, Ui.labelled("Why are they returned?", reason));
-        final Ui.Choice cond = new Ui.Choice(CONDITIONS, CONDITION_LABELS);
-        Ui.add(ps, Ui.labelled("Condition", cond));
-        final Ui.Choice exp = new Ui.Choice(EXPIRIES, EXPIRY_LABELS);
-        Ui.add(ps, Ui.labelled("Expiry", exp));
-        final JLabel wastage = Ui.muted(" ");
-        Ui.add(ps, wastage);
-        pens.add(ps);
-        Ui.add(form, pens);
+        // 1. What is returned
+        JPanel what = Ui.card(new BorderLayout());
+        JPanel ws = Ui.stack(12);
+        Ui.add(ws, Ui.heading("1  What is returned"));
+        final JSpinner loose = Ui.number(visit.getLooseNeedles(), 0, PendingReturn.MAX_NEEDLES);
+        Ui.add(ws, Ui.labelled("Loose needles", loose));
+        final JPanel groupsBox = Ui.stack(8);
+        Ui.add(ws, groupsBox);
+        final JButton addGroup = Ui.secondary("Add group of pens");
+        Ui.add(ws, addGroup);
+        final JLabel preview = new JLabel(" ");
+        Ui.add(ws, preview);
+        what.add(ws);
+        Ui.add(form, what);
 
-        // 2. Needle safety
-        JPanel needle = Ui.card(new BorderLayout());
-        final JPanel ns = Ui.stack(14);
-        Ui.add(ns, Ui.heading("2  Needle safety"));
-        final Ui.Choice removed = new Ui.Choice(new String[]{"YES", "NO"}, new String[]{"Yes, all removed", "No, still attached"});
-        Ui.add(ns, Ui.labelled("Have you checked that every needle is removed?", removed));
-        final JSpinner needleCount = Ui.number(from != null ? Math.min(100, from.getLooseNeedles()) : 0, 0, 100);
-        final JPanel needleCountRow = Ui.labelled("Loose needles put into the sharps bin", needleCount);
-        final JPanel attachedBox = Ui.stack(10);
+        // 2. Safety checks (ticked by hand)
+        JPanel safety = Ui.card(new BorderLayout());
+        JPanel ss = Ui.stack(8);
+        Ui.add(ss, Ui.heading("2  Safety checks"));
+        final JCheckBox tRemoved = new JCheckBox("Needles removed from the pens");
+        final JCheckBox tInSharps = new JCheckBox("Needles put in the rigid sharps container");
+        final JCheckBox tBagged = new JCheckBox("Pen bodies bagged and dry");
+        final JCheckBox tWhole = new JCheckBox("Whole pen with needle put in the rigid sharps container");
+        final JCheckBox tLook = new JCheckBox("Pharmacist visual inspection done");
+        final JCheckBox[] ticks = {tRemoved, tInSharps, tBagged, tWhole, tLook};
+        for (int i = 0; i < ticks.length; i++) { ticks[i].setOpaque(false); Ui.add(ss, ticks[i]); }
+        final JPanel attachedBox = Ui.stack(8);
         Ui.add(attachedBox, Ui.notice("Never refuse: whole pen goes to sharps",
                 "Accept the return. The whole pen with its needle goes into the sharps container and an incident is recorded.",
                 Ui.DANGER, Ui.DANGER_SOFT));
         final JTextArea incident = Ui.area(2);
-        Ui.add(attachedBox, Ui.labelled("Incident note (required, NRIC numbers are masked)", new JScrollPane(incident)));
-        Ui.add(ns, needleCountRow);
-        Ui.add(ns, attachedBox);
-        needleCountRow.setVisible(false);
-        attachedBox.setVisible(false);
-        needle.add(ns);
-        Ui.add(form, needle);
+        Ui.add(attachedBox, Ui.labelled("Incident note (optional, max 140 characters). Do not enter names or personal details.", new JScrollPane(incident)));
+        Ui.add(ss, attachedBox);
+        safety.add(ss);
+        Ui.add(form, safety);
 
         // 3. Counselling
         JPanel counsel = Ui.card(new BorderLayout());
-        JPanel cs = Ui.stack(14);
+        JPanel cs = Ui.stack(12);
         Ui.add(cs, Ui.heading("3  Counselling"));
+        final JPanel referral = Ui.stack(8);
+        Ui.add(referral, Ui.notice("Refer to prescriber",
+                "Side effects: refer the patient to their prescribing clinician. Do not advise changing, skipping or stopping doses.",
+                Ui.WARN, Ui.WARN_SOFT));
+        final JCheckBox notice = new JCheckBox("I have read the notice and will refer the patient");
+        notice.setOpaque(false);
+        Ui.add(referral, notice);
+        Ui.add(cs, referral);
         final JCheckBox counselled = new JCheckBox("I counselled the patient");
         counselled.setOpaque(false);
         Ui.add(cs, counselled);
-        final JPanel referral = Ui.notice("Refer to prescriber",
-                "Side effects: refer the patient to their prescribing clinician. Do not advise changing, skipping or stopping doses.",
-                Ui.WARN, Ui.WARN_SOFT);
-        referral.setVisible(false);
-        Ui.add(cs, referral);
-        final JTextArea note = Ui.area(2);
-        Ui.add(cs, Ui.labelled("Observation note (optional)", new JScrollPane(note)));
         final JButton ask = Ui.secondary("Suggest 3 questions");
         final JLabel aiOut = Ui.para("", 560);
         final boolean[] aiUsed = {false};
@@ -515,34 +572,84 @@ public class GuiUI {
         counsel.add(cs);
         Ui.add(form, counsel);
 
-        // Live behaviour
-        Runnable update = () -> {
-            String c = cond.getValue(), x = exp.getValue();
-            wastage.setText(c != null && x != null ? "Wastage class: " + Ui.cap(ReturnRecord.computeWastageCategory(c, x)) : " ");
-            boolean attached = "NO".equals(removed.getValue());
-            needleCountRow.setVisible("YES".equals(removed.getValue()));
+        // Redraws the group list, the bin preview and which ticks apply.
+        final Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
+            visit.setLooseNeedles((Integer) loose.getValue());
+            groupsBox.removeAll();
+            boolean sideEffects = false;
+            for (int i = 0; i < visit.getGroupCount(); i++) {
+                final int idx = i;
+                final PendingReturn.Group g = visit.getGroup(i);
+                if ("SIDE_EFFECTS".equals(g.reason)) sideEffects = true;
+                JButton edit = Ui.secondary("Change");
+                edit.addActionListener(e -> {
+                    PendingReturn.Group n = groupDialog(g);
+                    if (n == null) return;
+                    g.needle = n.needle; g.penCount = n.penCount; g.condition = n.condition; g.expiryMonth = n.expiryMonth; g.reason = n.reason;
+                    refresh[0].run();
+                });
+                JButton del = Ui.danger("Remove");
+                del.addActionListener(e -> { visit.removeGroup(idx); refresh[0].run(); });
+                JPanel row = Ui.row(8);
+                row.add(edit);
+                row.add(del);
+                Ui.add(groupsBox, Ui.spread(Ui.para(groupText(i, g), 480), row));
+            }
+            addGroup.setEnabled(visit.getGroupCount() < PendingReturn.MAX_GROUPS);
+            referral.setVisible(sideEffects);
+
+            SafetyChecks need = null;
+            String text;
+            boolean attached = false;
+            try {
+                VisitPlan plan = app.previewVisit(visit, LocalDate.now());
+                need = SafetyChecks.required(plan.records);
+                StringBuilder sb = new StringBuilder("<b>Bin cards</b><br>");
+                for (int i = 0; i < plan.records.length; i++) {
+                    BuiltRecord b = plan.records[i];
+                    if (b.needleAttached) attached = true;
+                    sb.append("Record ").append(i + 1).append(": sharps ").append(b.sharpsItems()).append(" to ")
+                      .append(plan.sharpsIds[i] != null ? plan.sharpsIds[i] : "none").append(", pen bodies ").append(b.penBodyItems())
+                      .append(" to ").append(plan.penBodyIds[i] != null ? plan.penBodyIds[i] : "none")
+                      .append(", wastage ").append(Ui.esc(Ui.cap(b.wastage))).append("<br>");
+                }
+                for (int i = 0; i < plan.replacements.length; i++) {
+                    VisitPlan.Replacement r = plan.replacements[i];
+                    sb.append("<b>").append(Ui.esc(r.oldId != null ? r.oldId : "No container")).append(" can't fit these items. Replace it with ")
+                      .append(Ui.esc(r.newId)).append(", then confirm.</b><br>");
+                }
+                text = "<html><div style='width:560px'>" + sb + "</div></html>";
+                preview.setForeground(Ui.INK);
+            } catch (ValidationException e) {
+                text = "<html><div style='width:560px'>" + Ui.esc(e.getMessage()) + (e.getGroup() >= 0 ? " (group " + (e.getGroup() + 1) + ")" : "") + "</div></html>";
+                preview.setForeground(Ui.DANGER);
+            } catch (ContainerFullException e) {
+                text = "<html><div style='width:560px'>" + Ui.esc(e.getMessage()) + "</div></html>";
+                preview.setForeground(Ui.DANGER);
+            }
+            preview.setText(text);
+            tRemoved.setEnabled(need == null || need.needlesRemoved);
+            tInSharps.setEnabled(need == null || need.needlesInSharps);
+            tBagged.setEnabled(need == null || need.penBodiesBagged);
+            tWhole.setEnabled(need == null || need.wholePenInSharps);
             attachedBox.setVisible(attached);
-            referral.setVisible("SIDE_EFFECTS".equals(reason.getValue()));
             form.revalidate();
+            form.repaint();
         };
-        reason.onChange(update);
-        cond.onChange(update);
-        exp.onChange(update);
-        removed.onChange(update);
-        if (from != null && from.getGroupCount() > 0) {
-            PendingReturn.Group g0 = from.getGroup(0);
-            reason.setValue(g0.reason);
-            cond.setValue(g0.condition);
-            exp.setValue(g0.expiryStatus(LocalDate.now()));
-            if ("NO".equals(g0.needle)) removed.setValue("YES");        // no needle attached
-            else if ("YES".equals(g0.needle)) removed.setValue("NO");   // needle still attached
-        }
-        update.run();
+        loose.addChangeListener(e -> refresh[0].run());
+        addGroup.addActionListener(e -> {
+            PendingReturn.Group n = groupDialog(null);
+            if (n == null) return;
+            try { visit.addGroup(n); } catch (ValidationException ex) { fail(ex.getMessage()); }
+            refresh[0].run();
+        });
+        refresh[0].run();
 
         ask.addActionListener(e -> {
-            final String r = reason.getValue(), c = cond.getValue(), x = exp.getValue();
-            if (r == null || c == null || x == null) { fail("Choose the reason, condition and expiry first."); return; }
-            final String masked = ClinicalValidator.maskSensitiveNumbers(note.getText().trim());
+            if (visit.getGroupCount() == 0) { fail("Add a group of pens first."); return; }
+            final PendingReturn.Group g0 = visit.getGroup(0);
+            final String r = g0.reason, c = g0.condition, x = g0.expiryStatus(LocalDate.now());
             ask.setEnabled(false);
             aiOut.setText("Asking the AI assistant…");
             new SwingWorker<String[], Void>() {
@@ -550,11 +657,10 @@ public class GuiUI {
                 String problem = "";
                 @Override protected String[] doInBackground() {
                     try {
-                        String[] q = app.getAiHelper().generateCounsellingQuestions(r, c, x, masked);
+                        String[] q = app.getAiHelper().generateCounsellingQuestions(r, c, x, "");
                         try {
                             app.getFileManager().appendAiLog(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
-                                    app.generateSlipId(), "Reason=" + r + ", Cond=" + c + ", Exp=" + x + ", Note=" + masked,
-                                    q[0] + "\n" + q[1] + "\n" + q[2]);
+                                    app.generateSlipId(), "Reason=" + r + ", Cond=" + c + ", Exp=" + x, q[0] + "\n" + q[1] + "\n" + q[2]);
                         } catch (java.io.IOException ioe) {
                             problem = "The AI audit log could not be saved: " + ioe.getMessage();
                         }
@@ -581,12 +687,33 @@ public class GuiUI {
             }.execute();
         });
 
-        JButton save = Ui.primary("Save return");
-        save.addActionListener(e -> saveReturn(from, (Integer) penCount.getValue(), reason.getValue(), cond.getValue(),
-                exp.getValue(), removed.getValue(), (Integer) needleCount.getValue(), incident.getText().trim(),
-                counselled.isSelected(), aiUsed[0]));
-        JButton clear = Ui.secondary("Clear");
-        clear.addActionListener(e -> show("newreturn"));
+        JButton save = Ui.primary("Complete visit");
+        save.addActionListener(e -> {
+            SafetyChecks sc = new SafetyChecks();
+            sc.needlesRemoved = tRemoved.isSelected();
+            sc.needlesInSharps = tInSharps.isSelected();
+            sc.penBodiesBagged = tBagged.isSelected();
+            sc.wholePenInSharps = tWhole.isSelected();
+            sc.visualInspection = tLook.isSelected();
+            boolean hasAttached = false; // the note box is hidden otherwise: ignore anything left in it
+            for (int i = 0; i < visit.getGroupCount(); i++) if ("YES".equals(visit.getGroup(i).needle)) hasAttached = true;
+            completeFromPage(visit, sc, notice.isSelected(), counselled.isSelected(), aiUsed[0] && counselled.isSelected(),
+                    hasAttached ? incident.getText() : "");
+        });
+        JButton back = Ui.secondary(walkIn ? "Clear" : "Back");
+        back.addActionListener(e -> show(walkIn ? "newreturn" : "pending"));
+        JButton cancel = Ui.danger("Cancel visit");
+        cancel.setVisible(!walkIn);
+        cancel.addActionListener(e -> {
+            if (JOptionPane.showConfirmDialog(frame, "Cancel visit " + visit.getVisitNo() + "? It will be deleted.",
+                    "Cancel visit", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+            try {
+                app.cancelVisit(visit.getVisitNo(), LocalDate.now());
+                show("pending");
+            } catch (ValidationException ex) {
+                fail(ex.getMessage());
+            }
+        });
 
         JPanel wrap = new JPanel(new BorderLayout());
         wrap.setOpaque(false);
@@ -596,89 +723,41 @@ public class GuiUI {
         limit.setMaximumSize(new Dimension(760, Integer.MAX_VALUE));
         wrap.add(limit, BorderLayout.WEST);
         JScrollPane sp = Ui.scroll(wrap);
-        return page("New return", "Fill in the three sections, then save.", sp, clear, save);
+        return page(walkIn ? "Walk-in return" : "Visit " + visit.getVisitNo(),
+                "Check the details, tick the safety checks, then complete.", sp, back, cancel, save);
     }
 
-    private void saveReturn(PendingReturn from, int pens, String reason, String cond, String exp, String removed,
-                            int needles, String incidentNote, boolean counselled, boolean aiUsed) {
-        if (reason == null) { fail("Choose why the pens are returned."); return; }
-        if (cond == null) { fail("Choose the pen condition."); return; }
-        if (exp == null) { fail("Choose the expiry status."); return; }
-        if (removed == null) { fail("Answer the needle check in section 2."); return; }
-        boolean attached = "NO".equals(removed);
-        if (attached && incidentNote.isEmpty()) { fail("Write a short incident note for the attached needle."); return; }
-
-        SharpsContainer sharps = null;
-        PenBodyContainer body = null;
-        int sharpsUnits = attached ? pens : needles;
-        if (sharpsUnits > 0) {
-            sharps = pickSharps(sharpsUnits);
-            if (sharps == null) return;
-        }
-        if (!attached) {
-            body = pickPenBody(pens);
-            if (body == null) return;
-        }
-
-        String wast = ReturnRecord.computeWastageCategory(cond, exp);
-        String summary = pens + " pen(s), " + reasonLabel(reason).toLowerCase() + ", " + Ui.cap(cond).toLowerCase()
-                + "\nWastage class: " + Ui.cap(wast)
-                + "\nSharps: " + (sharps != null ? sharps.getContainerId() + " (" + sharpsUnits + ")" : "none")
-                + "\nPen bodies: " + (body != null ? body.getContainerId() : (attached ? "whole pen to sharps" : "none"))
-                + (attached ? "\nIncident will be recorded (needle attached)." : "");
-        if (JOptionPane.showConfirmDialog(frame, summary, "Save this return?", JOptionPane.OK_CANCEL_OPTION)
-                != JOptionPane.OK_OPTION) return;
-
+    private void completeFromPage(PendingReturn visit, SafetyChecks checks, boolean notice, boolean counselled,
+                                  boolean aiUsed, String incidentNote) {
+        boolean walkIn = visit.getVisitNo().isEmpty();
         try {
-            String slip = app.generateSlipId();
-            ReturnRecord rec = app.processReturnIntake(slip, LocalDate.now().toString(), staff, reason, cond, exp,
-                    pens, attached ? pens : needles, attached, ClinicalValidator.maskSensitiveNumbers(incidentNote),
-                    counselled, aiUsed, sharps, body);
-            // loose needles are recorded only on a return without an attached needle (spec 5.2)
-            if (from != null && !app.getFileManager().consumePendingGroup(from.getVisitNo(), 0, attached ? 0 : needles, today())) {
-                fail("Saved slip " + rec.getSlipId() + ", but could not update pending visit " + from.getVisitNo() + ". Check it before saving again.");
-            } else {
-                toast("Saved. Slip " + rec.getSlipId());
+            VisitResult res = app.completeVisit(visit, staff, LocalDate.now(), checks, notice, counselled, aiUsed, incidentNote,
+                    plan -> {
+                        StringBuilder sb = new StringBuilder();
+                        for (int i = 0; i < plan.replacements.length; i++) {
+                            VisitPlan.Replacement r = plan.replacements[i];
+                            sb.append("Container ").append(r.oldId != null ? r.oldId : "(none)").append(" can't fit these items. Replace it with ")
+                              .append(r.newId).append(".\n");
+                        }
+                        sb.append("Replace, then complete the visit?");
+                        return JOptionPane.showConfirmDialog(frame, sb.toString(), "Replace container", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION;
+                    });
+            StringBuilder sb = new StringBuilder("Visit completed" + (res.visitNo != null ? " (" + res.visitNo + ")" : "") + ".\n");
+            for (int i = 0; i < res.records.length; i++) {
+                ReturnRecord r = res.records[i];
+                sb.append(r.getSlipId()).append(" · sharps ").append(r.getSharpsContainerId()).append(" · pen bodies ")
+                  .append(r.getPenBodyContainerId()).append(" · ").append(Ui.cap(r.getWastageCategory())).append("\n");
             }
-            show(from != null ? "pending" : "newreturn");
-        } catch (Exception ex) {
-            fail("Could not save: " + ex.getMessage());
-        }
-    }
-
-    private SharpsContainer pickSharps(int units) {
-        try {
-            SharpsContainer s = app.getActiveSharpsContainer(units);
-            if (s != null) return s;
-        } catch (ContainerFullException ignored) { }
-        return (SharpsContainer) replaceFull(true, units);
-    }
-
-    private PenBodyContainer pickPenBody(int units) {
-        try {
-            PenBodyContainer p = app.getActivePenBodyContainer(units);
-            if (p != null) return p;
-        } catch (ContainerFullException ignored) { }
-        return (PenBodyContainer) replaceFull(false, units);
-    }
-
-    /** The ACTIVE bin cannot take the items: on OK, seal it and use the system's replacement (spec 5.4). */
-    private CollectionContainer replaceFull(boolean sharps, int units) {
-        String name = sharps ? "sharps" : "pen-body";
-        CollectionContainer old = null;
-        for (int i = 0; i < app.getContainerCount() && old == null; i++) {
-            CollectionContainer c = app.getContainers()[i];
-            if ((c instanceof SharpsContainer) == sharps && "ACTIVE".equalsIgnoreCase(c.getStatus())) old = c;
-        }
-        if (old == null) return null;
-        if (JOptionPane.showConfirmDialog(frame, "The " + name + " container has no room for " + units + " item(s).\nSeal " + old.getContainerId()
-                + " and open its replacement?", "Container full", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return null;
-        try {
-            CollectionContainer fresh = app.sealContainer(old.getContainerId(), LocalDate.now().toString());
-            return fresh.canAccept(units) ? fresh : null;
-        } catch (ValidationException | ContainerFullException | java.io.IOException e) {
-            fail("Could not open the replacement container: " + e.getMessage());
-            return null;
+            toast(sb.toString());
+            show(walkIn ? "newreturn" : "pending");
+        } catch (SafetyGateException ex) {
+            fail("Safety check: " + ex.getMessage());
+        } catch (ValidationException | ContainerFullException ex) {
+            fail(ex.getMessage());
+        } catch (java.io.IOException ex) {
+            fail("Could not save. " + ex.getMessage());
+        } catch (RuntimeException ex) {
+            fail("Something went wrong: " + ex.getMessage() + "\nCheck the returns list before trying again.");
         }
     }
 

@@ -22,7 +22,7 @@ public class IncidentRecord {
         this.type = type != null ? type.trim() : "NEEDLE_ATTACHED";
         this.staffId = staffId != null ? staffId.trim() : "";
         // Sanitize pipe delimiters and mask any 12-digit NRIC pattern
-        String sanitized = note != null ? note.replace('|', '/') : "";
+        String sanitized = note != null ? note.replace('|', '/').replace('\r', ' ').replace('\n', ' ') : "";
         this.note = maskSensitiveNumbers(sanitized);
     }
 

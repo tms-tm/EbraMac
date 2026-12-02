@@ -225,7 +225,7 @@ public class SystemVerificationTest {
             PendingReturn[] list = fm.loadPending(n, day);
             check(n[0] == 3 && list[0].getVisitNo().equals("V-001") && list[2].getVisitNo().equals("V-004"), "three visits left, oldest first");
             check(fm.findPending("v-003", day) != null && fm.findPending("V-999", day) == null, "find by number");
-            check(fm.consumePendingGroup("V-003", 0, 0, day), "consume the only group");
+            check(fm.removePending("V-003", day), "remove the last visit");
             check(fm.findPending("V-003", day) == null, "a visit with nothing left is deleted");
             check(!new File(dir, "pending.txt.tmp").exists(), "no temp file may be left behind");
 
@@ -250,23 +250,7 @@ public class SystemVerificationTest {
             try { fm2.addPending(new PendingReturn("en", 0), day); check(false, "empty visit must be refused"); }
             catch (ValidationException e) { check("validation".equals(e.getCode()), "code must be validation"); }
 
-            // loose needles: an attached-needle group records none, so they stay for the next group
             File pf = new File(dir, "pending.txt");
-            try (PrintWriter pw = new PrintWriter(new FileWriter(pf))) {
-                pw.println("COUNTER|" + day + "|2");
-                pw.println("V-001|" + day + "|en|3|1|YES|1|PARTIAL|" + future + "|OTHER");
-                pw.println("V-001|" + day + "|en|3|2|NO|2|PARTIAL|" + future + "|OTHER");
-                pw.println("V-002|" + day + "|en|2|1|YES|1|PARTIAL|" + future + "|OTHER");
-            }
-            FileManager fm3 = new FileManager(dir.getAbsolutePath());
-            check(fm3.consumePendingGroup("V-001", 0, 0, day), "consume attached group");
-            check(fm3.findPending("V-001", day).getLooseNeedles() == 3, "loose needles kept after an attached-needle group");
-            check(fm3.consumePendingGroup("V-001", 0, 3, day) && fm3.findPending("V-001", day) == null, "needles recorded on the next group");
-            check(fm3.consumePendingGroup("V-002", 0, 0, day), "consume the only attached group");
-            PendingReturn left = fm3.findPending("V-002", day);
-            check(left != null && left.isNeedleOnly() && left.getLooseNeedles() == 2, "leftover loose needles stay as a needle-only visit");
-            check(fm3.consumePendingGroup("V-002", 0, 2, day) && fm3.findPending("V-002", day) == null, "needle-only visit deleted once saved");
-
             // a lost counter line must not reissue a waiting visit's number
             try (PrintWriter pw = new PrintWriter(new FileWriter(pf))) {
                 pw.println("V-005|" + day + "|en|0|1|NO|2|PARTIAL|" + future + "|OTHER");
@@ -302,7 +286,7 @@ public class SystemVerificationTest {
             FileManager fm4 = new FileManager(dir.getAbsolutePath());
             try { fm4.addPending(sampleVisit(future), day); check(false, "add must be refused when the file cannot be read"); }
             catch (ValidationException e) { check("server".equals(e.getCode()), "code must be server, was " + e.getCode()); }
-            check(!fm4.removePending("V-001", day) && !fm4.consumePendingGroup("V-001", 0, 0, day), "writers refuse after a failed read");
+            check(!fm4.removePending("V-001", day), "writers refuse after a failed read");
             check(pf.isDirectory(), "unreadable file left untouched");
             pf.delete();
             for (File f : dir.listFiles()) f.delete();
@@ -518,16 +502,17 @@ public class SystemVerificationTest {
                     && app.getIncidentCount() == PenReturnApp.MAX_INCIDENTS && app.getContainerCount() == PenReturnApp.MAX_CONTAINERS,
                     "a refused add changes no count");
             // an intake on a full returns list is refused as a whole: container counts and incidents are put back
-            SharpsContainer sc = new SharpsContainer("SC-FREE", 100, 0, "ACTIVE");
-            PenBodyContainer pc = new PenBodyContainer("PC-FREE", 100, 0, "ACTIVE");
+            int sharpsBefore = app.findContainer("SC-B101-01").getCurrentCount();
             File[] before = dir12.listFiles();
             try {
-                app.processReturnIntake("B101-RET-NEW", "2026-11-20", new Pharmacist("S101", "T", "1234"), "OTHER", "PARTIAL", "UNKNOWN",
-                        2, 1, false, "", true, false, sc, pc);
-                check(false, "intake on a full returns list must refuse");
-            } catch (ContainerFullException e) { /* expected */ }
-            check(sc.getCurrentCount() == 0 && pc.getCurrentCount() == 0, "a refused intake leaves container counts unchanged");
-            check(dir12.listFiles().length == before.length, "a refused intake writes no file");
+                PendingReturn w = new PendingReturn("en", 1);
+                w.addGroup(new PendingReturn.Group("NO", 2, "PARTIAL", "UNREADABLE", "OTHER"));
+                app.completeVisit(w, new Pharmacist("S101", "T", "1234"), java.time.LocalDate.now(), allTicks(), false, true, false, "", p -> true);
+                check(false, "a visit with a full store must refuse");
+            } catch (ValidationException e) { check("full".equals(e.getCode()) && e.getMessage().contains("full"), "array limit gives code full: " + e.getCode()); }
+            check(app.findContainer("SC-B101-01").getCurrentCount() == sharpsBefore && app.getReturnCount() == PenReturnApp.MAX_RETURNS
+                    && app.getContainerCount() == PenReturnApp.MAX_CONTAINERS, "a refused visit leaves container counts unchanged");
+            check(dir12.listFiles().length == before.length, "a refused visit writes no file");
 
             // users.txt: more than the maximum keeps the first MAX_USERS and warns
             File dirU = java.nio.file.Files.createTempDirectory("penreturn-users").toFile();
@@ -580,7 +565,9 @@ public class SystemVerificationTest {
             dir14 = java.nio.file.Files.createTempDirectory("penreturn-save").toFile();
             PenReturnApp app = new PenReturnApp(new FileManager(dir14.getAbsolutePath()));
             Pharmacist ph = new Pharmacist("S101", "T", "1234");
-            app.processReturnIntake("B101-RET-0001", "2026-11-20", ph, "OTHER", "PARTIAL", "UNKNOWN", 1, 1, false, "", true, false, null, null);
+            PendingReturn first = new PendingReturn("en", 1);
+            first.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", "UNREADABLE", "OTHER"));
+            app.completeVisit(first, ph, java.time.LocalDate.now(), allTicks(), false, true, false, "", p -> true);
             File ret = new File(dir14, "returns.txt");
             // returns.txt becomes a folder that is not empty: moving a new file over it must fail
             check(ret.delete() && ret.mkdir() && new File(ret, "keep.txt").createNewFile(), "set up unwritable returns.txt");
@@ -590,7 +577,9 @@ public class SystemVerificationTest {
             int rc = app.getReturnCount(), ic = app.getIncidentCount();
 
             try {
-                app.processReturnIntake("B101-RET-0002", "2026-11-20", ph, "OTHER", "PARTIAL", "UNKNOWN", 2, 2, true, "needle on", true, false, null, null);
+                PendingReturn second = new PendingReturn("en", 0);
+                second.addGroup(new PendingReturn.Group("YES", 2, "PARTIAL", "UNREADABLE", "OTHER"));
+                app.completeVisit(second, ph, java.time.LocalDate.now(), allTicks(), false, true, false, "needle on", p -> true);
                 check(false, "the save must throw");
             } catch (java.io.IOException e) { /* expected */ }
             check(app.getReturnCount() == rc && app.getIncidentCount() == ic, "return and incident counts restored");
@@ -951,6 +940,213 @@ public class SystemVerificationTest {
             rmTree(dir19);
         }
 
+        // SCENARIO 20: COMPLETE / CANCEL A VISIT (S8)
+        System.out.println("\n[TEST SCENARIO 20] Complete and cancel visits: reconcile, gates, declined replacement, failed save, walk-in...");
+        File dir20 = null;
+        try {
+            java.time.LocalDate now = java.time.LocalDate.now();
+            String day = now.toString();
+            String future = String.format("%04d-%02d", now.plusYears(2).getYear(), now.plusYears(2).getMonthValue());
+            Pharmacist ph = new Pharmacist("S101", "T", "1234");
+
+            // a) two groups + loose needles reconcile
+            dir20 = java.nio.file.Files.createTempDirectory("penreturn-visit").toFile();
+            FileManager fm = new FileManager(dir20.getAbsolutePath());
+            PenReturnApp app = new PenReturnApp(fm);
+            PendingReturn v = new PendingReturn("en", 3);
+            v.addGroup(new PendingReturn.Group("NO", 2, "PARTIAL", future, "NO_LONGER_NEEDED"));
+            v.addGroup(new PendingReturn.Group("YES", 1, "UNOPENED", future, "OTHER"));
+            String no = fm.addPending(v, day);
+            VisitResult res = app.completeVisit(fm.findPending(no, day), ph, now, allTicks(), false, true, false, "", p -> false);
+            check(res.records.length == 2 && res.incidents.length == 1, "two records and one incident");
+            check(res.records[0].getSlipId().equals("B101-RET-0001") && res.records[1].getSlipId().equals("B101-RET-0002"), "slip ids 0001 and 0002");
+            check(res.records[0].getNeedleCount() == 3 && res.records[0].getPenBodyCount() == 2 && !res.records[0].isNeedleAttached(), "loose needles ride on the first normal record");
+            check(res.records[1].isNeedleAttached() && res.records[1].getPenBodyContainerId().equals("N/A") && res.records[1].getSharpsContainerId().equals("SC-B101-01"), "attached record: sharps bin, no pen-body bin");
+            check(app.findContainer("SC-B101-01").getCurrentCount() == 4, "sharps = 3 loose + 1 whole pen");
+            check(app.findContainer("PC-B101-01").getCurrentCount() == 2, "pen bodies exclude the attached pen");
+            check(app.getIncidentCount() == 1 && app.getIncidents()[0].getType().equals("NEEDLE_ATTACHED") && app.getIncidents()[0].getSlipId().equals("B101-RET-0002"), "one NEEDLE_ATTACHED incident on the attached slip");
+            check(fm.findPending(no, day) == null, "the visit is removed from pending.txt");
+            PenReturnApp again = new PenReturnApp(new FileManager(dir20.getAbsolutePath()));
+            check(again.getReturnCount() == 2 && again.getIncidentCount() == 1 && again.findContainer("SC-B101-01").getCurrentCount() == 4, "a reload shows the same");
+            // an old note or an unknown visit number cannot be completed twice
+            try { app.completeVisit(v, ph, now, allTicks(), false, true, false, "", null); check(false, "completed visit must be gone"); }
+            catch (ValidationException e) { check(e.getMessage().contains("No pending visit"), "unknown visit message"); }
+
+            // b) gates: a missing tick or an unacknowledged notice changes nothing
+            PendingReturn g = new PendingReturn("en", 0);
+            g.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", future, "SIDE_EFFECTS"));
+            String gno = fm.addPending(g, day);
+            byte[] cb = bytes(dir20, "containers.txt"), rb = bytes(dir20, "returns.txt"), ib = bytes(dir20, "incidents.txt"), pb = bytes(dir20, "pending.txt");
+            SafetyChecks noLook = allTicks(); noLook.visualInspection = false;
+            try { app.completeVisit(g, ph, now, noLook, true, true, false, "", null); check(false, "missing tick must refuse"); }
+            catch (SafetyGateException e) { /* expected */ }
+            SafetyChecks noBag = allTicks(); noBag.penBodiesBagged = false;
+            try { app.completeVisit(g, ph, now, noBag, true, true, false, "", null); check(false, "missing bag tick must refuse"); }
+            catch (SafetyGateException e) { /* expected */ }
+            try { app.completeVisit(g, ph, now, allTicks(), false, true, false, "", null); check(false, "unacknowledged notice must refuse"); }
+            catch (SafetyGateException e) { /* expected */ }
+            check(app.getReturnCount() == 2 && app.findContainer("SC-B101-01").getCurrentCount() == 4 && app.findContainer("PC-B101-01").getCurrentCount() == 2, "gates change no memory");
+            check(java.util.Arrays.equals(cb, bytes(dir20, "containers.txt")) && java.util.Arrays.equals(rb, bytes(dir20, "returns.txt"))
+                    && java.util.Arrays.equals(ib, bytes(dir20, "incidents.txt")) && java.util.Arrays.equals(pb, bytes(dir20, "pending.txt")), "gates change no file");
+            check(fm.findPending(gno, day) != null, "the visit stays pending");
+            // a note with a long number or over 140 characters is refused, not masked
+            PendingReturn att = new PendingReturn("en", 0);
+            att.addGroup(new PendingReturn.Group("YES", 1, "PARTIAL", future, "OTHER"));
+            try { app.completeVisit(att, ph, now, allTicks(), false, false, false, "call 0123456789", null); check(false, "9+ digits must refuse"); }
+            catch (ValidationException e) { /* expected */ }
+            try { app.completeVisit(att, ph, now, allTicks(), false, false, false, "x".repeat(141), null); check(false, "141 characters must refuse"); }
+            catch (ValidationException e) { /* expected */ }
+            check(app.getReturnCount() == 2 && app.getIncidentCount() == 1, "refused notes add nothing");
+            res = app.completeVisit(g, ph, now, allTicks(), true, true, false, "", null);
+            check(res.records.length == 1 && fm.findPending(gno, day) == null, "with the notice acknowledged the visit completes");
+            // an attached record keeps the note on its incident
+            res = app.completeVisit(att, ph, now, allTicks(), false, false, false, "bent needle", null);
+            check(res.incidents.length == 1 && res.incidents[0].getNote().equals("bent needle"), "incident note stored");
+            rmTree(dir20);
+
+            // c) a declined replacement saves nothing; a confirmed one seals and opens the new bin
+            dir20 = java.nio.file.Files.createTempDirectory("penreturn-visit").toFile();
+            writeLines(new File(dir20, "containers.txt"), "SC-B101-01|SHARPS|150|149|ACTIVE|-", "PC-B101-01|PENBODY|100|0|ACTIVE|-");
+            fm = new FileManager(dir20.getAbsolutePath());
+            app = new PenReturnApp(fm);
+            PendingReturn need = new PendingReturn("en", 3);
+            need.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", future, "OTHER"));
+            no = fm.addPending(need, day);
+            cb = bytes(dir20, "containers.txt"); rb = bytes(dir20, "returns.txt"); ib = bytes(dir20, "incidents.txt"); pb = bytes(dir20, "pending.txt");
+            int cc = app.getContainerCount();
+            final int[] asked = {0};
+            try { app.completeVisit(need, ph, now, allTicks(), false, true, false, "", p -> { asked[0]++; return false; }); check(false, "declined replacement must refuse"); }
+            catch (ValidationException e) { check("replacement_declined".equals(e.getCode()), "decline code"); }
+            check(asked[0] == 1, "the replacement was asked once");
+            check(app.getContainerCount() == cc && app.findContainer("SC-B101-01").getCurrentCount() == 149 && app.findContainer("SC-B101-01").getStatus().equals("ACTIVE")
+                    && app.getReturnCount() == 0 && app.getIncidentCount() == 0, "a declined replacement changes no memory");
+            check(java.util.Arrays.equals(cb, bytes(dir20, "containers.txt")) && java.util.Arrays.equals(rb, bytes(dir20, "returns.txt"))
+                    && java.util.Arrays.equals(ib, bytes(dir20, "incidents.txt")) && java.util.Arrays.equals(pb, bytes(dir20, "pending.txt")), "a declined replacement leaves every file byte-identical");
+            try { app.completeVisit(need, ph, now, allTicks(), false, true, false, "", null); check(false, "no confirmer means declined"); }
+            catch (ValidationException e) { /* expected */ }
+
+            // d) a failed save puts everything back, including the new bin (returns.txt cannot be written)
+            File ret = new File(dir20, "returns.txt");
+            if (ret.exists()) check(ret.delete(), "remove returns.txt");
+            check(ret.mkdir() && new File(ret, "keep.txt").createNewFile(), "set up unwritable returns.txt");
+            try { app.completeVisit(need, ph, now, allTicks(), false, true, false, "", p -> true); check(false, "the save must throw"); }
+            catch (java.io.IOException e) { /* expected */ }
+            check(app.getContainerCount() == cc && app.findContainer("SC-B101-02") == null && app.findContainer("SC-B101-01").getCurrentCount() == 149
+                    && app.findContainer("SC-B101-01").getStatus().equals("ACTIVE") && app.getReturnCount() == 0 && app.getIncidentCount() == 0, "a failed save restores memory");
+            check(java.util.Arrays.equals(cb, bytes(dir20, "containers.txt")) && java.util.Arrays.equals(pb, bytes(dir20, "pending.txt")), "a failed save leaves containers.txt and pending.txt unchanged");
+            check(fm.findPending(no, day) != null, "the visit is still pending");
+            check(app.generateSlipId().equals("B101-RET-0001"), "the slip number is free again");
+            check(new File(ret, "keep.txt").delete() && ret.delete(), "clean up the blocker");
+
+            // e) pending.txt cannot be updated after the data files were written: the data files are written back
+            final File pend = new File(dir20, "pending.txt");
+            try {
+                app.completeVisit(need, ph, now, allTicks(), false, true, false, "", p -> {
+                    try { java.nio.file.Files.delete(pend.toPath()); if (!pend.mkdir() || !new File(pend, "keep.txt").createNewFile()) throw new java.io.IOException("setup"); }
+                    catch (java.io.IOException e) { throw new IllegalStateException(e); }
+                    return true;
+                });
+                check(false, "a pending.txt failure must throw");
+            } catch (java.io.IOException e) { /* expected */ }
+            check(app.getContainerCount() == cc && app.findContainer("SC-B101-01").getCurrentCount() == 149 && app.getReturnCount() == 0 && app.getIncidentCount() == 0, "a pending failure restores memory");
+            PenReturnApp reload = new PenReturnApp(new FileManager(dir20.getAbsolutePath()));
+            check(reload.getReturnCount() == 0 && reload.getContainerCount() == cc && reload.findContainer("SC-B101-01").getCurrentCount() == 149, "and the data files were written back");
+            rmTree(dir20);
+
+            // f) a confirmed replacement: no split, old bin sealed with the date, new bin holds the record
+            dir20 = java.nio.file.Files.createTempDirectory("penreturn-visit").toFile();
+            writeLines(new File(dir20, "containers.txt"), "SC-B101-01|SHARPS|150|149|ACTIVE|-", "PC-B101-01|PENBODY|100|0|ACTIVE|-");
+            fm = new FileManager(dir20.getAbsolutePath());
+            app = new PenReturnApp(fm);
+            need = new PendingReturn("en", 3);
+            need.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", future, "OTHER"));
+            res = app.completeVisit(need, ph, now, allTicks(), false, true, false, "", p -> p.replacements.length == 1 && p.replacements[0].newId.equals("SC-B101-02"));
+            check(app.findContainer("SC-B101-01").getStatus().equals("SEALED") && app.findContainer("SC-B101-01").getSealedDate().equals(day)
+                    && app.findContainer("SC-B101-01").getCurrentCount() == 149 && app.findContainer("SC-B101-02").getCurrentCount() == 3
+                    && res.records[0].getSharpsContainerId().equals("SC-B101-02"), "replacement sealed, record not split");
+            check(res.visitNo != null && res.visitNo.equals("V-001"), "a walk-in gets the next visit number, got " + res.visitNo);
+
+            // g) cancel removes only the pending visit
+            PendingReturn a1 = sampleVisit(future), a2 = sampleVisit(future);
+            String n1 = fm.addPending(a1, day), n2 = fm.addPending(a2, day);
+            check(n1.equals("V-002") && n2.equals("V-003"), "numbers continue after the walk-in");
+            cb = bytes(dir20, "containers.txt"); rb = bytes(dir20, "returns.txt"); ib = bytes(dir20, "incidents.txt");
+            int rc = app.getReturnCount();
+            app.cancelVisit(n1, now);
+            check(fm.findPending(n1, day) == null && fm.findPending(n2, day) != null, "only the cancelled visit is gone");
+            check(app.getReturnCount() == rc && java.util.Arrays.equals(cb, bytes(dir20, "containers.txt")) && java.util.Arrays.equals(rb, bytes(dir20, "returns.txt"))
+                    && java.util.Arrays.equals(ib, bytes(dir20, "incidents.txt")), "cancel changes no data file");
+            try { app.cancelVisit(n1, now); check(false, "cancel twice must refuse"); }
+            catch (ValidationException e) { check(e.getMessage().equals("No pending visit found."), "cancel message"); }
+
+            // h) walk-in, needle only, and at most 5 groups
+            PendingReturn only = new PendingReturn("en", 5);
+            int before = app.findContainer("SC-B101-02").getCurrentCount();
+            SafetyChecks needleTicks = new SafetyChecks(); needleTicks.needlesInSharps = true; needleTicks.visualInspection = true;
+            res = app.completeVisit(only, ph, now, needleTicks, false, false, false, "", null);
+            check(res.records.length == 1 && res.records[0].getAction().equals("SHARPS_ONLY") && res.records[0].getPenBodyContainerId().equals("N/A")
+                    && app.findContainer("SC-B101-02").getCurrentCount() == before + 5 && res.visitNo.equals("V-004"), "needle-only walk-in");
+            PendingReturn six = new PendingReturn("en", 0);
+            for (int i = 0; i < 5; i++) six.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", future, "OTHER"));
+            try { six.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", future, "OTHER")); check(false, "6th group must refuse"); }
+            catch (ValidationException e) { /* expected */ }
+            res = app.completeVisit(six, ph, now, allTicks(), false, false, false, "", null);
+            check(res.records.length == 5, "five groups complete");
+            rmTree(dir20);
+
+            // i) a line break in the note becomes a space, and the incident reloads as one line
+            dir20 = java.nio.file.Files.createTempDirectory("penreturn-visit").toFile();
+            fm = new FileManager(dir20.getAbsolutePath());
+            app = new PenReturnApp(fm);
+            PendingReturn nl = new PendingReturn("en", 0);
+            nl.addGroup(new PendingReturn.Group("YES", 1, "PARTIAL", future, "OTHER"));
+            res = app.completeVisit(nl, ph, now, allTicks(), false, false, false, "bent\nneedle\r\nseen|twice", null);
+            check(res.incidents[0].getNote().equals("bent needle  seen/twice"), "line breaks and pipes sanitised: " + res.incidents[0].getNote());
+            PenReturnApp reNote = new PenReturnApp(new FileManager(dir20.getAbsolutePath()));
+            check(reNote.getIncidentCount() == 1 && reNote.getIncidents()[0].getNote().equals("bent needle  seen/twice"), "the note reloads as one incident");
+            check(new IncidentRecord("I", "d", "s", "t", "s", "a\nb\rc").getNote().equals("a b c"), "IncidentRecord also flattens line breaks");
+            rmTree(dir20);
+
+            // j) double failure: pending removal fails twice and the write-back fails too.
+            //    Memory must match the disk (records kept) and the visit cannot be completed again.
+            dir20 = java.nio.file.Files.createTempDirectory("penreturn-visit").toFile();
+            fm = new FileManager(dir20.getAbsolutePath());
+            app = new PenReturnApp(fm);
+            PendingReturn dbl = new PendingReturn("en", 2);
+            dbl.addGroup(new PendingReturn.Group("YES", 1, "PARTIAL", future, "OTHER"));
+            final String dno = fm.addPending(dbl, day);
+            final File dd = dir20;
+            final byte[][] disk = new byte[2][];
+            fm.beforeRemovePending = () -> {
+                try {
+                    if (disk[0] != null) return; // break things once; later calls just fail
+                    disk[0] = bytes(dd, "containers.txt");
+                    disk[1] = bytes(dd, "returns.txt");
+                    File p2 = new File(dd, "pending.txt"), r2 = new File(dd, "returns.txt");
+                    if (!p2.delete() || !p2.mkdir() || !new File(p2, "keep.txt").createNewFile()) throw new IllegalStateException("setup pending");
+                    if (!r2.delete() || !r2.mkdir() || !new File(r2, "keep.txt").createNewFile()) throw new IllegalStateException("setup returns");
+                } catch (java.io.IOException e) { throw new IllegalStateException(e); }
+            };
+            try { app.completeVisit(dbl, ph, now, allTicks(), false, true, false, "n", null); check(false, "double failure must throw"); }
+            catch (java.io.IOException e) { check(e.getMessage().contains("ARE saved") && e.getMessage().contains("Cancel visit " + dno), "message says saved and cancel: " + e.getMessage()); }
+            check(app.getReturnCount() == 2 && app.getIncidentCount() == 1, "memory keeps the saved record and incident");
+            check(java.util.Arrays.equals(disk[0], bytes(dir20, "containers.txt")), "containers.txt on disk is the saved state");
+            String diskText = new String(disk[1], java.nio.charset.StandardCharsets.UTF_8);
+            check(diskText.contains(app.getReturns()[0].toPipeString()) && diskText.contains(app.getReturns()[1].toPipeString()), "the saved returns lines equal the ones in memory");
+            check(app.findContainer("SC-B101-01").getCurrentCount() == 2 + 1 && app.generateSlipId().equals("B101-RET-0003"), "bin counts and numbering match what was saved");
+            try { app.completeVisit(dbl, ph, now, allTicks(), false, true, false, "", null); check(false, "second completion must be refused"); }
+            catch (ValidationException e) { check(e.getMessage().contains("already recorded"), "refusal says already recorded"); }
+            check(app.getReturnCount() == 2, "a refused second completion adds nothing");
+            System.out.println("  --> [PASS] Visits reconcile, gates and declines change nothing, failed saves roll back, cancel and walk-in work.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 20 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            rmTree(dir20);
+        }
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");
@@ -965,6 +1161,18 @@ public class SystemVerificationTest {
             checkFailures++;
             throw new AssertionError(what);
         }
+    }
+
+    private static SafetyChecks allTicks() {
+        SafetyChecks c = new SafetyChecks();
+        c.needlesRemoved = c.needlesInSharps = c.penBodiesBagged = c.wholePenInSharps = c.visualInspection = true;
+        return c;
+    }
+
+    /** The file's bytes, or none when it does not exist. */
+    private static byte[] bytes(File dir, String name) throws java.io.IOException {
+        File f = new File(dir, name);
+        return f.isFile() ? java.nio.file.Files.readAllBytes(f.toPath()) : new byte[0];
     }
 
     private static BuiltRecord rec(int needles, int pens, boolean attached) {
