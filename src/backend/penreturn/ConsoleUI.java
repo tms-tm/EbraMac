@@ -109,11 +109,12 @@ public class ConsoleUI {
                 "4. Mark Container Ready / Sealed for Pickup",
                 "5. View Today's Return Transactions",
                 "6. Launch Patient Multilingual Placard Display",
+                "7. Search Returns / Void a Return",
                 "0. Logout to Main Menu"
             };
-            renderer.renderMenu("CLINICAL PHARMACIST DASHBOARD", options, "Select option (0-6)");
+            renderer.renderMenu("CLINICAL PHARMACIST DASHBOARD", options, "Select option (0-7)");
 
-            int choice = reader.readInt("Choice > ", 0, 6);
+            int choice = reader.readInt("Choice > ", 0, 7);
             switch (choice) {
                 case 1:
                     processNewReturn(pharmacist);
@@ -133,6 +134,9 @@ public class ConsoleUI {
                     break;
                 case 6:
                     showPatientInstructions();
+                    break;
+                case 7:
+                    searchReturns(pharmacist);
                     break;
                 case 0:
                     renderer.printSuccess("Logged out from Pharmacist Portal.");
@@ -423,6 +427,57 @@ public class ConsoleUI {
         reader.readLine("\nPress Enter to continue...");
     }
 
+    /** Search with paging and detail (pharmacist and manager); only a pharmacist can void from the detail. */
+    private void searchReturns(Staff staff) {
+        renderer.renderSectionStep(1, 1, "Search Returns");
+        String slip = reader.readOptional("Slip ID or number (Enter to skip): ", 20);
+        String from = reader.readOptional("Date, or from-date, yyyy-MM-dd (Enter to skip): ", 10);
+        String to = from.isEmpty() ? "" : reader.readOptional("To-date (Enter for a single day): ", 10);
+        String reason = reader.readOptional("Reason " + String.join("/", PendingReturn.REASONS) + " (Enter to skip): ", 20);
+        int page = 0;
+        while (true) {
+            try {
+                SearchPage sp = app.searchReturns(slip, from, to, reason, page);
+                if (sp.total == 0) { System.out.println("  " + sp.message); break; }
+                page = sp.page;
+                for (int i = 0; i < sp.rows.length; i++) System.out.println("  " + (i + 1) + ". " + SearchPage.rowText(sp.rows[i]));
+                System.out.println("  Page " + (page + 1) + " of " + sp.pageCount + " (" + sp.total + " found)");
+                String cmd = reader.readOptional("Row number for detail, N next, P previous, Enter to stop: ", 10).trim().toUpperCase();
+                if (cmd.isEmpty()) break;
+                if (cmd.equals("N")) { page++; continue; }
+                if (cmd.equals("P")) { page = Math.max(0, page - 1); continue; }
+                int row;
+                try { row = Integer.parseInt(cmd); } catch (NumberFormatException e) { renderer.printError("Enter a row number, N, P or nothing."); continue; }
+                if (row < 1 || row > sp.rows.length) { renderer.printError("No such row."); continue; }
+                showReturnDetail(sp.rows[row - 1].getSlipId(), staff);
+            } catch (ValidationException e) {
+                renderer.printError(e.getMessage());
+                break;
+            }
+        }
+        reader.readLine("\nPress Enter to continue...");
+    }
+
+    private void showReturnDetail(String slipId, Staff staff) throws ValidationException {
+        ReturnDetail d = app.returnDetail(slipId);
+        renderer.renderPanel("RETURN " + slipId, d.fieldLines());
+        System.out.println("  Incidents: " + d.incidents.length);
+        for (int i = 0; i < d.incidents.length; i++) {
+            IncidentRecord n = d.incidents[i];
+            System.out.println("    " + n.getIncidentId() + " | " + n.getDate() + " | " + n.getType() + " | " + n.getStaffId() + " | " + n.getNote());
+        }
+        if (!(staff instanceof Pharmacist) || d.record.isVoided()) return;
+        if (!reader.readYesNo("Void this return? (Y/N): ")) return;
+        String cause = reader.readNonEmpty("Cause of the void (max 140 characters): ", 140);
+        if (!reader.readYesNo("Confirm void of " + slipId + "; its items leave the bins (Y/N): ")) return;
+        try {
+            app.voidReturn(slipId, staff, cause, LocalDate.now());
+            renderer.printSuccess(slipId + " is voided.");
+        } catch (ValidationException | IOException e) {
+            renderer.printError("Not voided: " + e.getMessage());
+        }
+    }
+
     // =========================================================================
     // PHARMACY MANAGER WORKFLOWS
     // =========================================================================
@@ -437,11 +492,12 @@ public class ConsoleUI {
                 "3. Export Monthly Reconciliation Audit Report",
                 "4. Export Branch Consolidation File",
                 "5. Import & Merge External Branch Consolidation File",
+                "6. Search Returns",
                 "0. Logout to Main Menu"
             };
-            renderer.renderMenu("PHARMACY MANAGER LOGISTICS PORTAL", options, "Select option (0-5)");
+            renderer.renderMenu("PHARMACY MANAGER LOGISTICS PORTAL", options, "Select option (0-6)");
 
-            int choice = reader.readInt("Choice > ", 0, 5);
+            int choice = reader.readInt("Choice > ", 0, 6);
             switch (choice) {
                 case 1:
                     manageContainersManager();
@@ -457,6 +513,9 @@ public class ConsoleUI {
                     break;
                 case 5:
                     importBranchConsolidation();
+                    break;
+                case 6:
+                    searchReturns(manager);
                     break;
                 case 0:
                     renderer.printSuccess("Logged out from Manager Portal.");
@@ -632,7 +691,7 @@ public class ConsoleUI {
 
         ReturnRecord[] arr = app.getReturns();
         for (int i = 0; i < totalReturns; i++) {
-            if (arr[i] != null) {
+            if (arr[i] != null && !arr[i].isVoided()) {
                 totalPens += arr[i].getPenBodyCount();
                 totalNeedles += arr[i].getNeedleCount();
                 if (arr[i].isNeedleAttached()) breaches++;
@@ -648,7 +707,7 @@ public class ConsoleUI {
             "Clinical Counselling Sessions:       " + counselled,
             "Active Storage Containers:           " + app.getContainerCount(),
             "Contractor Pickup Manifests:         " + app.getPickupCount(),
-            "Incident Reports Logged:             " + app.getIncidentCount()
+            "Incident Reports Logged:             " + IncidentRecord.countCounted(app.getIncidents(), app.getIncidentCount(), app.getReturns(), app.getReturnCount())
         };
         renderer.renderPanel("PENRETURN PLATFORM KPIS", stats);
         reader.readLine("\nPress Enter to continue...");

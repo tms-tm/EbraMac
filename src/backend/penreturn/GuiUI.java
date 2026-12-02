@@ -192,9 +192,9 @@ public class GuiUI {
     private String[][] navItems() {
         if (isPharmacist()) return new String[][]{
                 {"pending", "Pending visits"}, {"newreturn", "Walk-in return"}, {"containers", "Containers"},
-                {"returns", "Returns"}, {"counsel", "Counselling"}, {"guide", "Patient guide"}};
+                {"returns", "Returns"}, {"search", "Search"}, {"counsel", "Counselling"}, {"guide", "Patient guide"}};
         if (isManager()) return new String[][]{
-                {"containers", "Containers"}, {"reports", "Reports"}, {"returns", "Returns"}, {"pending", "Pending visits"}};
+                {"containers", "Containers"}, {"reports", "Reports"}, {"returns", "Returns"}, {"search", "Search"}, {"pending", "Pending visits"}};
         return new String[][]{
                 {"overview", "Overview"}, {"pending", "Pending visits"},
                 {"ailog", "AI log"}, {"system", "Data & settings"}};
@@ -226,6 +226,7 @@ public class GuiUI {
             case "newreturn": body = newReturnPage(fromPending); break;
             case "containers": body = containersPage(); break;
             case "returns": body = returnsPage(); break;
+            case "search": body = searchPage(); break;
             case "counsel": body = counsellingPage(); break;
             case "guide": body = guidePage(); break;
             case "reports": body = reportsPage(); break;
@@ -330,18 +331,18 @@ public class GuiUI {
 
         table.getSelectionModel().addListSelectionListener(e -> {
             if (e.getValueIsAdjusting()) return;
-            int r = table.getSelectedRow();
+            int r = selectedModelRow(table);
             if (r < 0) { start.setEnabled(false); cancel.setEnabled(false); return; }
             fillPendingDetail(detail, rows[r]);
             start.setEnabled(true);
             cancel.setEnabled(true);
         });
         start.addActionListener(e -> {
-            int r = table.getSelectedRow();
+            int r = selectedModelRow(table);
             if (r >= 0) show("newreturn", rows[r]);
         });
         cancel.addActionListener(e -> {
-            int r = table.getSelectedRow();
+            int r = selectedModelRow(table);
             if (r < 0) return;
             if (JOptionPane.showConfirmDialog(frame, "Cancel visit " + rows[r].getVisitNo() + "? It will be deleted.",
                     "Cancel visit", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
@@ -356,6 +357,12 @@ public class GuiUI {
         detail.setPreferredSize(new Dimension(330, 100));
         body.add(detail, BorderLayout.EAST);
         return page("Pending visits", rows.length + " waiting today. Patients enter these on the pharmacy screen.", body, cancel, start);
+    }
+
+    /** Selected row as a model index (the table can be sorted), or -1. */
+    private static int selectedModelRow(JTable t) {
+        int v = t.getSelectedRow();
+        return v < 0 ? -1 : t.convertRowIndexToModel(v);
     }
 
     private void fillPendingDetail(JPanel detail, PendingReturn p) {
@@ -860,6 +867,127 @@ public class GuiUI {
         return page("Returns", sub, body, toggle);
     }
 
+    // =====================================================================
+    // SEARCH AND VOID (spec 5.5, 5.6)
+    // =====================================================================
+
+    private JComponent searchPage() {
+        final JTextField slip = Ui.field(14), from = Ui.field(10), to = Ui.field(10);
+        final JComboBox<String> reason = new JComboBox<>(new String[]{"", "SIDE_EFFECTS", "DOSE_CHANGE", "EXPIRED", "NO_LONGER_NEEDED", "OTHER"});
+        final JLabel info = Ui.muted("Fill in any of the boxes, then press Search. Dates are yyyy-MM-dd; one date alone means that day.");
+        final DefaultTableModel model = new DefaultTableModel(new Object[0][], new String[]{"Slip", "Date", "Reason", "Condition", "Expiry", "Pens", "Needles", "Voided"}) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
+        final JTable table = new JTable(model);
+        Ui.styleTable(table);
+        final int[] pageNo = {0};
+        final JButton prev = Ui.secondary("Previous"), next = Ui.secondary("Next"), open = Ui.primary("Open selected");
+        final String[] filter = new String[4]; // as they were when Search was pressed
+        final Runnable run = () -> {
+            try {
+                SearchPage sp = app.searchReturns(filter[0], filter[1], filter[2], filter[3], pageNo[0]);
+                pageNo[0] = sp.page;
+                model.setRowCount(0);
+                for (int i = 0; i < sp.rows.length; i++) {
+                    ReturnRecord r = sp.rows[i];
+                    model.addRow(new Object[]{r.getSlipId(), r.getDate(), r.getReason(), r.getCondition(), r.getExpiry(),
+                            r.getPenBodyCount(), r.getNeedleCount(), r.isVoided() ? "Voided" : ""});
+                }
+                info.setText(sp.total == 0 ? sp.message : sp.total + " found. Page " + (sp.page + 1) + " of " + sp.pageCount + ".");
+                prev.setEnabled(sp.page > 0);
+                next.setEnabled(sp.page + 1 < sp.pageCount);
+            } catch (Exception ex) {
+                model.setRowCount(0); // no stale rows or paging for a refused search
+                info.setText(" ");
+                prev.setEnabled(false);
+                next.setEnabled(false);
+                fail(ex.getMessage() == null ? ex.toString() : ex.getMessage());
+            }
+        };
+        JButton go = Ui.primary("Search");
+        go.addActionListener(e -> {
+            filter[0] = slip.getText();
+            filter[1] = from.getText();
+            filter[2] = to.getText();
+            filter[3] = (String) reason.getSelectedItem();
+            pageNo[0] = 0;
+            run.run();
+        });
+        prev.setEnabled(false);
+        next.setEnabled(false);
+        prev.addActionListener(e -> { pageNo[0]--; run.run(); });
+        next.addActionListener(e -> { pageNo[0]++; run.run(); });
+        open.addActionListener(e -> {
+            int row = table.getSelectedRow();
+            if (row < 0) { fail("Select a return in the table first."); return; }
+            returnDetailDialog((String) model.getValueAt(table.convertRowIndexToModel(row), 0), run);
+        });
+        JPanel form = Ui.row(12);
+        form.add(Ui.labelled("Slip ID or number", slip));
+        form.add(Ui.labelled("From date", from));
+        form.add(Ui.labelled("To date (optional)", to));
+        form.add(Ui.labelled("Reason", reason));
+        form.add(go);
+        JPanel foot = Ui.row(8);
+        foot.add(prev);
+        foot.add(next);
+        foot.add(open);
+        JPanel top = Ui.stack(8);
+        Ui.add(top, form);
+        Ui.add(top, info);
+        JPanel body = new JPanel(new BorderLayout(0, 12));
+        body.setOpaque(false);
+        body.add(top, BorderLayout.NORTH);
+        body.add(Ui.tableBox(table), BorderLayout.CENTER);
+        body.add(foot, BorderLayout.SOUTH);
+        return page("Search returns", null, body);
+    }
+
+    /** Detail of one return; a pharmacist also gets a Void button (cause prompt, then confirm). */
+    private void returnDetailDialog(String slipId, Runnable refresh) {
+        try {
+            ReturnDetail d = app.returnDetail(slipId);
+            StringBuilder sb = new StringBuilder();
+            String[] lines = d.fieldLines();
+            for (int i = 0; i < lines.length; i++) sb.append(lines[i]).append('\n');
+            sb.append("\nIncidents (").append(d.incidents.length).append("):\n");
+            for (int i = 0; i < d.incidents.length; i++) {
+                IncidentRecord n = d.incidents[i];
+                sb.append("  ").append(n.getIncidentId()).append(" | ").append(n.getDate()).append(" | ").append(n.getType())
+                  .append(" | ").append(n.getStaffId()).append(" | ").append(n.getNote()).append('\n');
+            }
+            JTextArea a = new JTextArea(sb.toString());
+            a.setEditable(false);
+            a.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+            a.setBorder(new EmptyBorder(12, 14, 12, 14));
+            a.setCaretPosition(0);
+            JScrollPane sp = new JScrollPane(a);
+            sp.setPreferredSize(new Dimension(640, 420));
+            boolean canVoid = isPharmacist() && !d.record.isVoided();
+            Object[] buttons = canVoid ? new Object[]{"Void this return", "Close"} : new Object[]{"Close"};
+            int pick = JOptionPane.showOptionDialog(frame, sp, "Return " + slipId, JOptionPane.DEFAULT_OPTION,
+                    JOptionPane.PLAIN_MESSAGE, null, buttons, buttons[buttons.length - 1]);
+            if (canVoid && pick == 0) voidFromDialog(slipId, refresh);
+        } catch (Exception ex) {
+            fail(ex.getMessage() == null ? ex.toString() : ex.getMessage());
+        }
+    }
+
+    private void voidFromDialog(String slipId, Runnable refresh) {
+        JTextField cause = Ui.field(30);
+        if (JOptionPane.showConfirmDialog(frame, Ui.labelled("Cause of the void (required, max 140 characters)", cause),
+                "Void " + slipId, JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+        if (JOptionPane.showConfirmDialog(frame, "Void " + slipId + "? Its items leave the bins and this cannot be undone.",
+                "Confirm void", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) return;
+        try {
+            app.voidReturn(slipId, staff, cause.getText(), LocalDate.now());
+            toast(slipId + " is voided.");
+            refresh.run();
+        } catch (Exception ex) {
+            fail("Not voided: " + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+        }
+    }
+
     private JComponent emptyCard(String text) {
         JPanel c = Ui.card(new GridBagLayout());
         c.add(Ui.muted(text));
@@ -1054,6 +1182,7 @@ public class GuiUI {
         int pens = 0, needles = 0, breaches = 0, counselled = 0;
         ReturnRecord[] arr = app.getReturns();
         for (int i = 0; i < app.getReturnCount(); i++) {
+            if (arr[i].isVoided()) continue;
             pens += arr[i].getPenBodyCount();
             needles += arr[i].getNeedleCount();
             if (arr[i].isNeedleAttached()) breaches++;
@@ -1068,7 +1197,7 @@ public class GuiUI {
         grid.add(stat("Needle-attached returns", String.valueOf(breaches)));
         grid.add(stat("Counselled", String.valueOf(counselled)));
         grid.add(stat("Pickups", String.valueOf(app.getPickupCount())));
-        grid.add(stat("Incidents", String.valueOf(app.getIncidentCount())));
+        grid.add(stat("Incidents", String.valueOf(IncidentRecord.countCounted(app.getIncidents(), app.getIncidentCount(), app.getReturns(), app.getReturnCount()))));
         JPanel holder = new JPanel(new BorderLayout());
         holder.setOpaque(false);
         holder.add(grid, BorderLayout.NORTH);

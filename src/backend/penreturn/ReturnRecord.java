@@ -143,6 +143,18 @@ public class ReturnRecord {
     public boolean isCounselled() { return counselled; }
     public String getAction() { return action; }
     public boolean isAiUsed() { return aiUsed; }
+    public boolean isVoided() { return "VOIDED".equals(action); }
+
+    /** A copy with action VOIDED; every other field is kept. */
+    public ReturnRecord voided() {
+        return new ReturnRecord(slipId, date, staffId, reason, condition, expiry, wastageCategory, needleCount, penBodyCount,
+                needleAttached, sharpsContainerId, penBodyContainerId, counselled, "VOIDED", aiUsed);
+    }
+
+    /** Sharps items this record put in its sharps bin (spec table 5.2): the needle count. */
+    public int sharpsItems() { return needleCount; }
+    /** Pen-body items this record put in its pen-body bin: 0 when the pens went whole into sharps. */
+    public int penBodyItems() { return needleAttached ? 0 : penBodyCount; }
 
     /**
      * Serializes this record into 15 pipe-delimited tokens.

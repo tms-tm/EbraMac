@@ -67,7 +67,7 @@ public class MonthlyReport extends Report {
 
         for (int i = 0; i < returnCount; i++) {
             ReturnRecord r = returns[i];
-            if (r == null) continue;
+            if (r == null || r.isVoided()) continue;
             if (!"ALL".equalsIgnoreCase(targetMonth) && !r.getDate().startsWith(targetMonth)) {
                 continue;
             }
@@ -138,7 +138,7 @@ public class MonthlyReport extends Report {
         int monthlyIncidents = 0;
         for (int i = 0; i < incidentCount; i++) {
             IncidentRecord inc = incidents[i];
-            if (inc == null) continue;
+            if (inc == null || !inc.isCounted(returns, returnCount)) continue;
             if ("ALL".equalsIgnoreCase(targetMonth) || inc.getDate().startsWith(targetMonth)) {
                 monthlyIncidents++;
                 sb.append(String.format("   - [%s] %s | Slip: %s | Staff: %s | %s\n",

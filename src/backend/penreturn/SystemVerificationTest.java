@@ -1147,6 +1147,187 @@ public class SystemVerificationTest {
             rmTree(dir20);
         }
 
+        // SCENARIO 21: VOID AND SEARCH
+        System.out.println("\n[TEST SCENARIO 21] Void and search: counts back, refusals, rollback, id search, ranges, paging...");
+        File dir21 = null;
+        try {
+            java.time.LocalDate now = java.time.LocalDate.now();
+            String day = now.toString();
+            String future = String.format("%04d-%02d", now.plusYears(2).getYear(), now.plusYears(2).getMonthValue());
+            Pharmacist ph = new Pharmacist("S101", "T", "1234");
+
+            // a) void puts counts back; attached record leaves pen-body bin alone
+            dir21 = java.nio.file.Files.createTempDirectory("penreturn-void").toFile();
+            FileManager fm = new FileManager(dir21.getAbsolutePath());
+            PenReturnApp app = new PenReturnApp(fm);
+            PendingReturn v = new PendingReturn("en", 3);
+            v.addGroup(new PendingReturn.Group("NO", 2, "PARTIAL", future, "NO_LONGER_NEEDED"));
+            v.addGroup(new PendingReturn.Group("YES", 1, "UNOPENED", future, "OTHER"));
+            VisitResult res = app.completeVisit(v, ph, now, allTicks(), false, true, false, "", p -> false);
+            String s1 = res.records[0].getSlipId(), s2 = res.records[1].getSlipId();
+            check(app.findContainer("SC-B101-01").getCurrentCount() == 4 && app.findContainer("PC-B101-01").getCurrentCount() == 2, "start counts 4 and 2");
+            String before2 = res.records[1].toPipeString();
+            ReturnRecord vr = app.voidReturn(s2, ph, "wrong pen|\nlogged", now);
+            check(vr.getAction().equals("VOIDED") && vr.toPipeString().equals(before2.replace("|BIOHAZARD_WHOLE_PEN_SHARPS|", "|VOIDED|")) && vr.toPipeString().split("\\|", -1).length == 15,
+                    "voided row keeps all other fields: " + vr.toPipeString());
+            check(SearchPage.rowText(vr).endsWith("| Voided") && app.searchReturns(s2, null, null, null, 0).rows[0].isVoided(), "voided label in the search row");
+            check(app.findContainer("SC-B101-01").getCurrentCount() == 3, "attached pen leaves the sharps bin");
+            check(app.findContainer("PC-B101-01").getCurrentCount() == 2, "attached record leaves the pen-body bin untouched");
+            check(app.getIncidentCount() == 2 && app.getIncidents()[0].getType().equals("NEEDLE_ATTACHED") && app.getIncidents()[1].getType().equals("VOID")
+                    && app.getIncidents()[1].getSlipId().equals(s2) && app.getIncidents()[1].getStaffId().equals("S101")
+                    && app.getIncidents()[1].getNote().equals("wrong pen/ logged"), "original incident stays, VOID added: " + app.getIncidents()[1].getNote());
+            check(app.getReturnCount() == 2 && app.getReturns()[0].getAction().equals(res.records[0].getAction()), "other record of the visit unaffected, nothing deleted");
+            try { app.voidReturn(s2, ph, "again", now); check(false, "double void must refuse"); }
+            catch (ValidationException e) { check(e.getMessage().contains("already voided"), "double void message"); }
+            app.voidReturn(s1.toLowerCase(), ph, "entered twice", now);
+            check(app.findContainer("SC-B101-01").getCurrentCount() == 0 && app.findContainer("PC-B101-01").getCurrentCount() == 0, "sharps and pen-body counts back to 0");
+            PenReturnApp again = new PenReturnApp(new FileManager(dir21.getAbsolutePath()));
+            check(again.getReturnCount() == 2 && again.getReturns()[0].isVoided() && again.getReturns()[1].isVoided() && again.getIncidentCount() == 3
+                    && again.findContainer("SC-B101-01").getCurrentCount() == 0, "a reload shows the same");
+            PendingReturn w = new PendingReturn("en", 0);
+            w.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", future, "OTHER"));
+            check(app.completeVisit(w, ph, now, allTicks(), false, false, false, "", null).records[0].getSlipId().equals("B101-RET-0003"), "a voided slip id is never reused");
+            rmTree(dir21);
+
+            // b) refusals change nothing: sealed bin, unknown slip, bad cause
+            dir21 = java.nio.file.Files.createTempDirectory("penreturn-void").toFile();
+            fm = new FileManager(dir21.getAbsolutePath());
+            app = new PenReturnApp(fm);
+            PendingReturn b = new PendingReturn("en", 2);
+            b.addGroup(new PendingReturn.Group("NO", 2, "PARTIAL", future, "OTHER"));
+            String bs = app.completeVisit(b, ph, now, allTicks(), false, false, false, "", null).records[0].getSlipId();
+            app.sealContainer("PC-B101-01", day);
+            byte[] cb = bytes(dir21, "containers.txt"), rb = bytes(dir21, "returns.txt"), ib = bytes(dir21, "incidents.txt");
+            try { app.voidReturn(bs, ph, "cause", now); check(false, "sealed bin must refuse"); }
+            catch (ValidationException e) { check(e.getMessage().contains("SEALED"), "sealed message: " + e.getMessage()); }
+            try { app.voidReturn("B101-RET-0099", ph, "cause", now); check(false, "unknown slip must refuse"); } catch (ValidationException e) { /* expected */ }
+            try { app.voidReturn(bs, ph, "  ", now); check(false, "empty cause must refuse"); } catch (ValidationException e) { /* expected */ }
+            try { app.voidReturn(bs, ph, "ref 1234567890", now); check(false, "9+ digits must refuse"); } catch (ValidationException e) { /* expected */ }
+            try { app.voidReturn(bs, ph, "x".repeat(141), now); check(false, "141 characters must refuse"); } catch (ValidationException e) { /* expected */ }
+            check(!app.getReturns()[0].isVoided() && app.getIncidentCount() == 0 && app.findContainer("PC-B101-01").getCurrentCount() == 2, "refusals change no memory");
+            check(java.util.Arrays.equals(cb, bytes(dir21, "containers.txt")) && java.util.Arrays.equals(rb, bytes(dir21, "returns.txt"))
+                    && java.util.Arrays.equals(ib, bytes(dir21, "incidents.txt")), "refusals change no file");
+            rmTree(dir21);
+
+            // c) failed save puts memory back
+            dir21 = java.nio.file.Files.createTempDirectory("penreturn-void").toFile();
+            app = new PenReturnApp(new FileManager(dir21.getAbsolutePath()));
+            PendingReturn c = new PendingReturn("en", 2);
+            c.addGroup(new PendingReturn.Group("NO", 2, "PARTIAL", future, "OTHER"));
+            String cs = app.completeVisit(c, ph, now, allTicks(), false, false, false, "", null).records[0].getSlipId();
+            File ret = new File(dir21, "returns.txt");
+            check(ret.delete() && ret.mkdir() && new File(ret, "keep.txt").createNewFile(), "set up unwritable returns.txt");
+            cb = bytes(dir21, "containers.txt"); ib = bytes(dir21, "incidents.txt");
+            try { app.voidReturn(cs, ph, "cause", now); check(false, "the save must throw"); } catch (java.io.IOException e) { /* expected */ }
+            check(!app.getReturns()[0].isVoided() && app.getIncidentCount() == 0 && app.findContainer("PC-B101-01").getCurrentCount() == 2, "memory restored after a failed save");
+            check(java.util.Arrays.equals(cb, bytes(dir21, "containers.txt")) && java.util.Arrays.equals(ib, bytes(dir21, "incidents.txt")), "files untouched after a failed save");
+            rmTree(dir21);
+
+            // e) needle-only record voids; the report and incident count drop voided needle incidents and VOID entries
+            dir21 = java.nio.file.Files.createTempDirectory("penreturn-void").toFile();
+            app = new PenReturnApp(new FileManager(dir21.getAbsolutePath()));
+            String ns = app.completeVisit(new PendingReturn("en", 4), ph, now, allTicks(), false, false, false, "", null).records[0].getSlipId();
+            check(app.findContainer("SC-B101-01").getCurrentCount() == 4, "needle-only visit adds 4 sharps");
+            app.voidReturn(ns, ph, "needle-only mistake", now);
+            check(app.findContainer("SC-B101-01").getCurrentCount() == 0 && app.findContainer("PC-B101-01").getCurrentCount() == 0 && app.getReturns()[0].isVoided(), "needle-only void");
+            PendingReturn att1 = new PendingReturn("en", 0);
+            att1.addGroup(new PendingReturn.Group("YES", 1, "PARTIAL", future, "OTHER"));
+            String gone = app.completeVisit(att1, ph, now, allTicks(), false, false, false, "gone note", null).records[0].getSlipId();
+            String kept = app.completeVisit(att1, ph, now, allTicks(), false, false, false, "kept note", null).records[0].getSlipId();
+            app.voidReturn(gone, ph, "void cause", now);
+            check(app.getIncidentCount() == 4 && IncidentRecord.countCounted(app.getIncidents(), app.getIncidentCount(), app.getReturns(), app.getReturnCount()) == 1, "only the live needle incident counts");
+            String rep = new MonthlyReport("R", day, "B101", app.getReturns(), app.getReturnCount(), app.getIncidents(), app.getIncidentCount(),
+                    app.getPickups(), app.getPickupCount(), 18.5, "ALL").generate();
+            check(rep.contains("kept note") && rep.contains(kept) && !rep.contains("gone note") && !rep.contains("void cause") && !rep.contains(gone), "report section 4 leaves out voided and VOID incidents");
+            rmTree(dir21);
+
+            // f) a COLLECTED bin refuses the void and nothing changes
+            dir21 = java.nio.file.Files.createTempDirectory("penreturn-void").toFile();
+            app = new PenReturnApp(new FileManager(dir21.getAbsolutePath()));
+            String col = app.completeVisit(new PendingReturn("en", 2), ph, now, allTicks(), false, false, false, "", null).records[0].getSlipId();
+            app.sealContainer("SC-B101-01", day);
+            app.dispatchContainerPickup("SC-B101-01", "Co", ph, day);
+            cb = bytes(dir21, "containers.txt"); rb = bytes(dir21, "returns.txt"); ib = bytes(dir21, "incidents.txt");
+            try { app.voidReturn(col, ph, "cause", now); check(false, "collected bin must refuse"); }
+            catch (ValidationException e) { check(e.getMessage().contains("COLLECTED"), "collected message: " + e.getMessage()); }
+            check(!app.getReturns()[0].isVoided() && app.findContainer("SC-B101-01").getCurrentCount() == 2 && app.getIncidentCount() == 0
+                    && java.util.Arrays.equals(cb, bytes(dir21, "containers.txt")) && java.util.Arrays.equals(rb, bytes(dir21, "returns.txt"))
+                    && java.util.Arrays.equals(ib, bytes(dir21, "incidents.txt")), "collected refusal changes nothing");
+            rmTree(dir21);
+
+            // g) a bin holding fewer items than the record added refuses
+            dir21 = java.nio.file.Files.createTempDirectory("penreturn-void").toFile();
+            writeLines(new File(dir21, "containers.txt"), "SC-B101-01|SHARPS|150|3|ACTIVE|-", "PC-B101-01|PENBODY|100|0|ACTIVE|-");
+            writeLines(new File(dir21, "returns.txt"), new ReturnRecord("B101-RET-0001", day, "S101", "N/A", "N/A", "N/A", "UNAVOIDABLE", 4, 0, false, "SC-B101-01", "N/A", false, "SHARPS_ONLY", false).toPipeString());
+            app = new PenReturnApp(new FileManager(dir21.getAbsolutePath()));
+            cb = bytes(dir21, "containers.txt"); rb = bytes(dir21, "returns.txt"); ib = bytes(dir21, "incidents.txt");
+            try { app.voidReturn("B101-RET-0001", ph, "cause", now); check(false, "short bin must refuse"); }
+            catch (ValidationException e) { check(e.getMessage().contains("fewer items"), "short bin message: " + e.getMessage()); }
+            check(!app.getReturns()[0].isVoided() && app.findContainer("SC-B101-01").getCurrentCount() == 3 && app.getIncidentCount() == 0
+                    && java.util.Arrays.equals(cb, bytes(dir21, "containers.txt")) && java.util.Arrays.equals(rb, bytes(dir21, "returns.txt"))
+                    && java.util.Arrays.equals(ib, bytes(dir21, "incidents.txt")), "short bin refusal changes nothing");
+            rmTree(dir21);
+
+            // d) search
+            dir21 = java.nio.file.Files.createTempDirectory("penreturn-search").toFile();
+            String[] lines = new String[25];
+            for (int i = 1; i <= 25; i++) {
+                String slip = String.format("B101-RET-%04d", i);
+                String d = java.time.LocalDate.of(2026, 3, 1).plusDays((i - 1) / 5).toString();
+                lines[i - 1] = (i == 25 ? new ReturnRecord(slip, d, "S101", "N/A", "N/A", "N/A", "UNAVOIDABLE", 4, 0, false, "SC-B101-01", "N/A", false, "SHARPS_ONLY", false)
+                        : new ReturnRecord(slip, d, "S101", PendingReturn.REASONS[i % 5], "PARTIAL", "UNEXPIRED", 0, 1, false, "N/A", "PC-B101-01", true, "RECYCLED", false)).toPipeString();
+            }
+            writeLines(new File(dir21, "returns.txt"), lines);
+            writeLines(new File(dir21, "incidents.txt"), "B101-INC-0001|2026-03-01|B101-RET-0003|NEEDLE_ATTACHED|S101|bent");
+            app = new PenReturnApp(new FileManager(dir21.getAbsolutePath()));
+            check(app.getReturnCount() == 25, "25 records loaded");
+            String[] same = {"15", "0015", "00015", "B101-RET-0015", "b101-ret-15", " 15 "};
+            for (int i = 0; i < same.length; i++) {
+                SearchPage sp = app.searchReturns(same[i], null, null, null, 0);
+                check(sp.total == 1 && sp.rows[0].getSlipId().equals("B101-RET-0015"), "id search '" + same[i] + "'");
+            }
+            SearchPage sp = app.searchReturns(null, "2026-03-02", "", "", 0);
+            check(sp.total == 5 && sp.rows[0].getSlipId().equals("B101-RET-0010") && sp.rows[4].getSlipId().equals("B101-RET-0006"), "single day, newest first");
+            sp = app.searchReturns("", "2026-03-01", "2026-03-03", null, 0);
+            check(sp.total == 15 && sp.pageCount == 2 && sp.rows.length == 10 && sp.rows[0].getSlipId().equals("B101-RET-0015"), "range page 1");
+            sp = app.searchReturns("", "2026-03-01", "2026-03-03", null, 1);
+            check(sp.page == 1 && sp.rows.length == 5 && sp.rows[4].getSlipId().equals("B101-RET-0001"), "range page 2");
+            sp = app.searchReturns(null, null, null, "side_effects", 0);
+            check(sp.total == 4 && sp.rows[0].getSlipId().equals("B101-RET-0020"), "reason only; needle-only record 25 does not match");
+            sp = app.searchReturns(null, "2026-03-01", "2026-03-03", "SIDE_EFFECTS", 0);
+            check(sp.total == 3 && sp.rows[0].getSlipId().equals("B101-RET-0015"), "range plus reason");
+            sp = app.searchReturns(null, "2026-03-05", null, null, 0);
+            check(sp.total == 5 && sp.rows[0].getSlipId().equals("B101-RET-0025"), "needle-only record matches a date search");
+            sp = app.searchReturns(null, null, null, null, 0);
+            check(sp.total == 25 && sp.pageCount == 3 && sp.rows.length == 10 && sp.rows[0].getSlipId().equals("B101-RET-0025") && sp.rows[9].getSlipId().equals("B101-RET-0016"), "paging page 1 newest first");
+            check(app.searchReturns(null, null, null, null, 1).rows[0].getSlipId().equals("B101-RET-0015"), "page 2 starts at 15");
+            sp = app.searchReturns(null, null, null, null, 2);
+            check(sp.rows.length == 5 && sp.rows[4].getSlipId().equals("B101-RET-0001"), "page 3 has the last 5");
+            check(app.searchReturns(null, null, null, null, 9).page == 2 && app.searchReturns(null, null, null, null, -3).page == 0, "page index is kept in range");
+            sp = app.searchReturns("999", null, null, null, 0);
+            check(sp.total == 0 && sp.rows.length == 0 && sp.message.equals("No returns found."), "empty result is a message, not an exception");
+            check(app.searchReturns(null, "2027-01-01", null, null, 0).message.equals("No returns found."), "empty date result");
+            String[][] bad = {{"abc", null, null, null}, {"0", null, null, null}, {"12345", null, null, null}, {"B999-RET-0001", null, null, null},
+                    {null, "2026-02-30", null, null}, {null, "2026-03-05", "2026-03-01", null}, {null, null, "2026-03-01", null}, {null, "03/01/2026", null, null}, {null, null, null, "FOO"}};
+            for (int i = 0; i < bad.length; i++) {
+                try { app.searchReturns(bad[i][0], bad[i][1], bad[i][2], bad[i][3], 0); check(false, "must refuse search " + i); }
+                catch (ValidationException e) { /* expected */ }
+            }
+            ReturnDetail det = app.returnDetail("B101-RET-0003");
+            check(det.fieldLines().length == 15 && det.fieldLines()[0].equals("Slip ID: B101-RET-0003") && det.incidents.length == 1, "detail: 15 fields and its incident");
+            check(app.returnDetail("B101-RET-0004").incidents.length == 0, "detail of a slip without incidents");
+            try { app.returnDetail("B101-RET-0099"); check(false, "unknown detail must refuse"); } catch (ValidationException e) { /* expected */ }
+            check(!SearchPage.rowText(app.getReturns()[0]).contains("Voided"), "no Voided label on a live record");
+            System.out.println("  --> [PASS] Void restores counts and refuses safely; search finds by id, day, range and reason with paging.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 21 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            rmTree(dir21);
+        }
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");

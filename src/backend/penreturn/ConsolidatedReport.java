@@ -55,9 +55,11 @@ public class ConsolidatedReport extends Report {
         int attachedBreaches = 0;
         int counselledCount = 0;
 
+        int liveCount = 0;
         for (int i = 0; i < returnCount; i++) {
             ReturnRecord r = returns[i];
-            if (r == null) continue;
+            if (r == null || r.isVoided()) continue;
+            liveCount++;
             totalPens += r.getPenBodyCount();
             totalNeedles += r.getNeedleCount();
             if (r.isNeedleAttached()) attachedBreaches++;
@@ -80,7 +82,7 @@ public class ConsolidatedReport extends Report {
         double financialLoss = totalPreventablePens * costPerPen;
 
         sb.append("1. REGIONAL LOGISTICS AGGREGATION:\n");
-        sb.append(String.format("   Total Consolidated Transactions:     %d\n", returnCount));
+        sb.append(String.format("   Total Consolidated Transactions:     %d\n", liveCount));
         sb.append(String.format("   Total Pen Device Units Diverted:     %d\n", totalPens));
         sb.append(String.format("   Total Needles & Sharps Secured:      %d\n", totalNeedles));
         sb.append(String.format("   Needle-Attached Safety Incidents:    %d (Managed Under Safety Gate)\n", attachedBreaches));

@@ -90,6 +90,21 @@ public class IncidentRecord {
         return sb.toString();
     }
 
+    /** Whether reports and KPIs count this incident: not a VOID entry, nor a needle incident of a voided record. */
+    public boolean isCounted(ReturnRecord[] returns, int returnCount) {
+        if ("VOID".equals(type)) return false;
+        if (!"NEEDLE_ATTACHED".equals(type)) return true;
+        for (int i = 0; i < returnCount; i++)
+            if (returns[i] != null && returns[i].isVoided() && returns[i].getSlipId().equalsIgnoreCase(slipId)) return false;
+        return true;
+    }
+
+    public static int countCounted(IncidentRecord[] incidents, int incidentCount, ReturnRecord[] returns, int returnCount) {
+        int n = 0;
+        for (int i = 0; i < incidentCount; i++) if (incidents[i] != null && incidents[i].isCounted(returns, returnCount)) n++;
+        return n;
+    }
+
     public String getIncidentId() { return incidentId; }
     public String getDate() { return date; }
     public String getSlipId() { return slipId; }

@@ -583,6 +583,151 @@ public class PenReturnApp {
     }
 
     // =========================================================================
+    // VOID AND SEARCH (spec 5.5, 5.6)
+    // =========================================================================
+
+    private int indexOfSlip(String slipId) {
+        if (slipId == null) return -1;
+        for (int i = 0; i < returnCount; i++) if (returns[i].getSlipId().equalsIgnoreCase(slipId.trim())) return i;
+        return -1;
+    }
+
+    /** The bin a record put items in; it must still be ACTIVE for a void. Null when the record used none. */
+    private CollectionContainer binFor(String id, int items) throws ValidationException {
+        if (items <= 0 || id == null || "N/A".equals(id)) return null;
+        CollectionContainer c = findContainer(id);
+        if (c == null) throw new ValidationException("Container " + id + " was not found, so this return cannot be voided.");
+        if (!"ACTIVE".equalsIgnoreCase(c.getStatus()))
+            throw new ValidationException("Container " + id + " is " + c.getStatus() + ", so this return can no longer be voided.");
+        if (c.getCurrentCount() < items)
+            throw new ValidationException("Container " + id + " holds fewer items than this return added; it cannot be voided.");
+        return c;
+    }
+
+    /**
+     * Voids a saved return: action becomes VOIDED (all 15 fields kept, never deleted), its items leave its
+     * bins (table 5.2, counted from needleCount / penBodyCount / needleAttached) and a VOID incident
+     * (slip, staff, cause) is added. Refused with nothing changed when the slip is unknown, already
+     * voided, a bin of the record is not ACTIVE, or the cause is empty, over 140 characters or has a
+     * 9+ digit run (line breaks become spaces, | becomes /). Containers, returns and incidents are saved
+     * together; if that fails memory is put back and the IOException is thrown.
+     */
+    public ReturnRecord voidReturn(String slipId, Staff staff, String cause, LocalDate date) throws ValidationException, IOException {
+        int idx = indexOfSlip(slipId);
+        if (idx < 0) throw new ValidationException("No return found with slip ID " + (slipId == null ? "" : slipId.trim()) + ".");
+        ReturnRecord old = returns[idx];
+        if (old.isVoided()) throw new ValidationException(old.getSlipId() + " is already voided.");
+        String why = cause == null ? "" : cause.replace('\r', ' ').replace('\n', ' ').replace('|', '/').trim();
+        if (why.isEmpty()) throw new ValidationException("Enter the cause of the void.");
+        ClinicalValidator.requireNoLongNumber(why);
+        if (why.length() > 140) throw new ValidationException("Keep the cause to 140 characters.");
+        if (staff == null || date == null) throw new ValidationException("A staff member and a date are needed to void.");
+        CollectionContainer sharps = binFor(old.getSharpsContainerId(), old.sharpsItems());
+        CollectionContainer pen = binFor(old.getPenBodyContainerId(), old.penBodyItems());
+        if (incidentCount >= MAX_INCIDENTS) throw new ValidationException("full", "The incidents list is full (maximum " + MAX_INCIDENTS + ").");
+
+        Snap snap = snapshot();
+        int incidents0 = incidentCount;
+        try {
+            if (sharps != null) sharps.currentCount -= old.sharpsItems();
+            if (pen != null) pen.currentCount -= old.penBodyItems();
+            returns[idx] = old.voided();
+            addIncident(new IncidentRecord(generateIncidentId(), date.toString(), old.getSlipId(), "VOID", staff.getStaffId(), why));
+            saveAll();
+            return returns[idx];
+        } catch (ContainerFullException | IOException | RuntimeException e) {
+            restore(snap);
+            returns[idx] = old;
+            while (incidentCount > incidents0) incidents[--incidentCount] = null;
+            if (e instanceof ContainerFullException) throw new ValidationException("full", e.getMessage());
+            if (e instanceof IOException) throw (IOException) e;
+            throw (RuntimeException) e;
+        }
+    }
+
+    /**
+     * Search (spec 5.6). Every argument may be null or empty (then it is not used); all that are given must match.
+     * slip: a full id or the last number ("15" is this branch's -RET-0015, leading zeros allowed).
+     * from / to: yyyy-MM-dd; from alone is a single day; to without from is refused; to before from is refused.
+     * reason: one of the five reasons. Needle-only records (reason N/A) never match a reason.
+     * Newest first (date, then slip id), 10 per page; page is 0-based and kept inside the range.
+     */
+    public SearchPage searchReturns(String slip, String from, String to, String reason, int page) throws ValidationException {
+        String wantSlip = null;
+        if (slip != null && !slip.trim().isEmpty()) wantSlip = normaliseSlip(slip.trim());
+        LocalDate d1 = parseDay(from, "start date"), d2 = parseDay(to, "end date");
+        if (d1 == null && d2 != null) throw new ValidationException("Enter a start date too.");
+        if (d1 != null && d2 != null && d2.isBefore(d1)) throw new ValidationException("The end date is before the start date.");
+        String lo = d1 == null ? null : d1.toString(), hi = d1 == null ? null : (d2 == null ? lo : d2.toString());
+        String wantReason = null;
+        if (reason != null && !reason.trim().isEmpty()) {
+            wantReason = reason.trim().toUpperCase();
+            boolean known = false;
+            for (int i = 0; i < PendingReturn.REASONS.length; i++) if (PendingReturn.REASONS[i].equals(wantReason)) known = true;
+            if (!known) throw new ValidationException("Unknown reason \"" + reason.trim() + "\".");
+        }
+
+        int[] hit = new int[returnCount];
+        int n = 0;
+        for (int i = 0; i < returnCount; i++) {
+            ReturnRecord r = returns[i];
+            if (wantSlip != null && !r.getSlipId().equalsIgnoreCase(wantSlip)) continue;
+            if (lo != null && (r.getDate().compareTo(lo) < 0 || r.getDate().compareTo(hi) > 0)) continue;
+            if (wantReason != null && !r.getReason().equals(wantReason)) continue;
+            hit[n++] = i;
+        }
+        // insertion sort, newest first: date, then slip id (same width), then position
+        for (int i = 1; i < n; i++) {
+            int v = hit[i], j = i - 1;
+            while (j >= 0 && newer(v, hit[j])) { hit[j + 1] = hit[j]; j--; }
+            hit[j + 1] = v;
+        }
+        int pages = (n + SearchPage.PAGE_SIZE - 1) / SearchPage.PAGE_SIZE;
+        int p = Math.max(0, Math.min(page, pages - 1));
+        int start = p * SearchPage.PAGE_SIZE, len = Math.max(0, Math.min(SearchPage.PAGE_SIZE, n - start));
+        ReturnRecord[] rows = new ReturnRecord[len];
+        for (int i = 0; i < len; i++) rows[i] = returns[hit[start + i]];
+        return new SearchPage(rows, p, pages, n);
+    }
+
+    private boolean newer(int a, int b) {
+        int c = returns[a].getDate().compareTo(returns[b].getDate());
+        if (c == 0) c = returns[a].getSlipId().compareTo(returns[b].getSlipId());
+        if (c == 0) c = Integer.compare(a, b);
+        return c > 0;
+    }
+
+    private static LocalDate parseDay(String s, String what) throws ValidationException {
+        if (s == null || s.trim().isEmpty()) return null;
+        try { return LocalDate.parse(s.trim()); }
+        catch (java.time.format.DateTimeParseException e) { throw new ValidationException("The " + what + " must be a real date as yyyy-MM-dd."); }
+    }
+
+    /** "15", "0015" or "B101-RET-0015" to the full slip id; anything else is refused. */
+    private String normaliseSlip(String s) throws ValidationException {
+        String prefix = branchId + "-RET-";
+        String digits = s.regionMatches(true, 0, prefix, 0, prefix.length()) ? s.substring(prefix.length()) : s;
+        boolean ok = !digits.isEmpty() && digits.length() <= 9;
+        for (int i = 0; ok && i < digits.length(); i++) if (!Character.isDigit(digits.charAt(i))) ok = false;
+        int num = ok ? Integer.parseInt(digits) : 0;
+        if (!ok || num < 1 || num > 9999) throw new ValidationException("Enter a slip ID such as " + prefix + "0015, or just the number 15.");
+        return String.format("%s%04d", prefix, num);
+    }
+
+    /** All 15 fields of one return plus the incidents with its slip id. */
+    public ReturnDetail returnDetail(String slipId) throws ValidationException {
+        int idx = indexOfSlip(slipId);
+        if (idx < 0) throw new ValidationException("No return found with slip ID " + (slipId == null ? "" : slipId.trim()) + ".");
+        String slip = returns[idx].getSlipId();
+        int n = 0;
+        for (int i = 0; i < incidentCount; i++) if (incidents[i].getSlipId().equalsIgnoreCase(slip)) n++;
+        IncidentRecord[] out = new IncidentRecord[n];
+        n = 0;
+        for (int i = 0; i < incidentCount; i++) if (incidents[i].getSlipId().equalsIgnoreCase(slip)) out[n++] = incidents[i];
+        return new ReturnDetail(returns[idx], out);
+    }
+
+    // =========================================================================
     // BUSINESS TRANSACTION: PICKUP & CONSIGNMENT MANIFEST
     // =========================================================================
 
