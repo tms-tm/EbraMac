@@ -2098,6 +2098,40 @@ public class SystemVerificationTest {
             rmTree(dir30);
         }
 
+        // SCENARIO 31: STAFF PAGES (spec 4.1; served from src/frontend/staff/, nothing beside it)
+        System.out.println("\n[TEST SCENARIO 31] Staff pages: served under /staff/, sibling folders unreachable...");
+        PatientServer srv31 = null;
+        File dir31 = null;
+        try {
+            dir31 = java.nio.file.Files.createTempDirectory("penreturn-staffpages").toFile();
+            srv31 = new PatientServer(new PenReturnApp(new FileManager(dir31.getAbsolutePath())), 0);
+            srv31.start();
+            final int port = srv31.getPort();
+            java.net.http.HttpClient c = java.net.http.HttpClient.newHttpClient();
+            String page = httpCall(c, port, "GET", "/staff/index.html", null, null, null);
+            check(page.startsWith("200") && page.contains("PenReturn staff"), "staff page served: " + page);
+            check(httpCall(c, port, "GET", "/staff/", null, null, null).equals(page), "the folder serves its index");
+            check(httpCall(c, port, "GET", "/staff/app.js", null, null, null).startsWith("200"), "staff script served");
+            String[] outside = {"/staff/..%2Fpatient/app.js", "/staff/..%2F..%2Fbackend/penreturn/StaffApi.java",
+                    "/staff/%2E%2E%2Fpatient%2Findex.html", "/staff/..%5Cpatient%5Capp.js", "/..%2Fstaff/index.html", "/staff/missing.html"};
+            for (int i = 0; i < outside.length; i++) {
+                String got;
+                try (java.net.Socket sock = new java.net.Socket("127.0.0.1", port)) {
+                    sock.getOutputStream().write(("GET " + outside[i] + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+                    got = new java.io.BufferedReader(new java.io.InputStreamReader(sock.getInputStream(), "UTF-8")).readLine();
+                }
+                check(got != null && got.contains(" 404 "), "not served " + outside[i] + ": " + got);
+            }
+            System.out.println("  --> [PASS] Staff pages are served and requests cannot leave their folder.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 31 failed: " + t);
+            failed++;
+        } finally {
+            if (srv31 != null) srv31.stop();
+            rmTree(dir31);
+        }
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");

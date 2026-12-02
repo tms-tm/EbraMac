@@ -11,6 +11,7 @@ const TXT = {
   lang_label: ['Language', 'Bahasa', '语言', 'மொழி'],
   start_title: ['Return your pens', 'Pulangkan pen anda', '归还您的注射笔', 'உங்கள் பேனாக்களைத் திருப்பித் தாருங்கள்'],
   start_btn: ['Return pens', 'Pulangkan pen', '归还注射笔', 'பேனாக்களைத் திருப்பித் தருக'],
+  staff_btn: ['Staff login', 'Log masuk kakitangan', '员工登录', 'பணியாளர் உள்நுழைவு'],
   mode_title: ['What are you returning?', 'Apa yang anda ingin pulangkan?', '您要归还什么？', 'எதைத் திருப்பித் தருகிறீர்கள்?'],
   mode_pens: ['Pens, with or without needles', 'Pen, dengan atau tanpa jarum', '注射笔（带或不带针头）', 'பேனாக்கள் (ஊசியுடன் அல்லது இல்லாமல்)'],
   mode_needles: ['I only have needles', 'Saya hanya ada jarum', '我只有针头', 'என்னிடம் ஊசிகள் மட்டுமே உள்ளன'],
@@ -187,13 +188,14 @@ view.start = () => {
   const c = [
     h1(t('start_title')),
     h('button', { type: 'button', class: 'btn primary big', onclick: () => go('mode') }, t('start_btn'))
-    /* Later steps add the "Ask a question" and "Staff login" buttons here. */
+    /* A later step adds the "Ask a question" button here. */
   ];
   if (allowed.length > 1) {
     c.push(h('section', { class: 'langs', 'aria-labelledby': 'lh' },
       h('h2', { id: 'lh' }, t('lang_label')),
       h('div', { class: 'stack' }, allowed.map(l => choice(LANG_NAME[l], l === S.lang, () => { S.lang = l; show(); })))));
   }
+  c.push(h('p', { class: 'staff' }, h('a', { class: 'btn', href: '/staff/index.html' }, t('staff_btn'))));
   return c;
 };
 
@@ -349,6 +351,7 @@ function show() {
   bar.replaceChildren();
   const ended = e.n === 'success' || e.n === 'fail';
   bar.hidden = e.n === 'start';
+  if (e.n === 'start') endStaffSession();
   if (e.n !== 'start') {
     if (e.n !== 'success') bar.append(h('button', { type: 'button', class: 'btn', onclick: back }, t('back')));
     bar.append(h('button', { type: 'button', class: 'btn', onclick: ended ? resetAll : askHome }, t('home')));
@@ -360,6 +363,13 @@ function show() {
   if (e.n === 'success') doneTimer = setTimeout(resetAll, DONE_MS);
   bump();
 }
+
+/* Showing the start page ends any staff session (spec 4.1). Failure is ignored: the server also expires it. */
+function endStaffSession() {
+  fetch('/api/staff/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+}
+// "Back" from the staff pages can restore this page from the browser cache without running show()
+window.addEventListener('pageshow', e => { if (e.persisted && nav[nav.length - 1].n === 'start') endStaffSession(); });
 
 /* ---------- modal (start over, idle warning) ---------- */
 function showModal(title, text, buttons) {

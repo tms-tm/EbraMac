@@ -67,6 +67,8 @@ h1:focus { outline: none; }
 .alert { margin: 0 0 18px; padding: 16px 20px; border: 3px solid var(--err-edge); border-radius: 12px; background: var(--err-bg); color: var(--err-ink); font-weight: 700; }
 .visit { margin: 8px 0 20px; font-size: clamp(72px, 20vw, 168px); font-weight: 800; line-height: 1.05; letter-spacing: .04em; color: var(--primary); overflow-wrap: anywhere; }
 .langs { margin-top: 36px; }
+.staff { margin: 36px 0 0; display: flex; justify-content: flex-end; }
+.staff .btn { width: auto; min-height: 64px; font-size: 20px; text-decoration: none; }
 .langs h2 { margin: 0 0 12px; font-size: 28px; }
 
 #bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 3px solid var(--edge); padding: 12px 20px; display: flex; gap: 14px; justify-content: space-between; }

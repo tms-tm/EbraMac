@@ -20,6 +20,7 @@ import java.time.format.DateTimeFormatter;
  * package (no external libraries). It listens on this computer only (127.0.0.1).
  *
  *   GET  /               -> files in the src/frontend/patient/ folder
+ *   GET  /staff/...      -> files in the src/frontend/staff/ folder
  *   GET  /api/state      -> checked languages, voice languages, number of pending visits
  *   POST /api/visits     -> a patient's pending visit (JSON), answers {"ok":true,"visitNo":"V-014"}
  *   GET  /api/placard    -> the patient placard text for one language
@@ -279,14 +280,19 @@ public class PatientServer {
     }
 
     // ---------------------------------------------------------------------
-    // Static files from src/frontend/patient/
+    // Static files from src/frontend/patient/ and, under /staff/, src/frontend/staff/
     // ---------------------------------------------------------------------
 
     private void handleStatic(HttpExchange ex) throws IOException {
         String path = ex.getRequestURI().getPath();
         if (path.endsWith("/")) path += "index.html";
-        File f = new File(webRoot, path.substring(1)).getCanonicalFile();
-        String root = webRoot.getCanonicalPath();
+        File dir = webRoot;
+        if (path.startsWith("/staff/")) {
+            dir = new File(webRoot.getParentFile(), "staff");
+            path = path.substring("/staff".length());
+        }
+        File f = new File(dir, path.substring(1)).getCanonicalFile();
+        String root = dir.getCanonicalPath();
         if (!f.getPath().startsWith(root + File.separator) || !f.isFile()
                 || !("GET".equals(ex.getRequestMethod()) || "HEAD".equals(ex.getRequestMethod()))) {
             byte[] b = "Not found".getBytes("UTF-8");
