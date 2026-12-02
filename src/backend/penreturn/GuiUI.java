@@ -29,6 +29,10 @@ public class GuiUI {
     private String serverStatus = "Patient app is off";
     private Timer refreshTimer;
     private int lastWaitingCount = -1;
+    private static final int IDLE_MS = 5 * 60 * 1000; // spec 4.3: auto logout after 5 minutes idle
+    private Timer idleTimer;
+    private final java.awt.event.AWTEventListener idleListener = ev -> { if (idleTimer != null) idleTimer.restart(); };
+    private String loginNotice = " ";
 
     private static final String[] REASONS = {"SIDE_EFFECTS", "DOSE_CHANGE", "EXPIRED", "NO_LONGER_NEEDED", "OTHER"};
     private static final String[] REASON_LABELS = {"Side effects", "Dose changed", "Expired", "No longer needed", "Other"};
@@ -87,7 +91,8 @@ public class GuiUI {
         final JPasswordField pin = Ui.password(18);
         Ui.add(s, Ui.labelled("Staff ID", id));
         Ui.add(s, Ui.labelled("PIN", pin));
-        final JLabel error = new JLabel(" ");
+        final JLabel error = new JLabel(loginNotice);
+        loginNotice = " ";
         error.setForeground(Ui.DANGER);
         error.setFont(Ui.font(13));
         Ui.add(s, error);
@@ -97,9 +102,11 @@ public class GuiUI {
         card.add(s);
 
         Runnable submit = () -> {
-            Staff st = app.authenticate(id.getText().trim(), new String(pin.getPassword()));
-            if (st == null) {
-                error.setText("Staff ID or PIN is wrong. Try again.");
+            Staff st;
+            try {
+                st = app.login(id.getText().trim(), new String(pin.getPassword()));
+            } catch (ValidationException ex) {
+                error.setText(ex.getMessage() + ".");
                 pin.setText("");
                 pin.requestFocusInWindow();
                 return;
@@ -176,10 +183,23 @@ public class GuiUI {
 
         refreshTimer = new Timer(5000, e -> pollPending());
         refreshTimer.start();
+
+        idleTimer = new Timer(IDLE_MS, e -> {
+            for (Window w : Window.getWindows()) if (w != frame && w.isDisplayable()) w.dispose(); // close open dialogs
+            loginNotice = "Signed out after 5 minutes without use.";
+            SwingUtilities.invokeLater(this::signOut); // after the closed dialogs have returned
+        });
+        idleTimer.setRepeats(false);
+        idleTimer.start();
+        Toolkit.getDefaultToolkit().addAWTEventListener(idleListener, AWTEvent.MOUSE_EVENT_MASK
+                | AWTEvent.MOUSE_MOTION_EVENT_MASK | AWTEvent.MOUSE_WHEEL_EVENT_MASK | AWTEvent.KEY_EVENT_MASK);
     }
 
     private void signOut() {
         if (refreshTimer != null) refreshTimer.stop();
+        if (idleTimer != null) idleTimer.stop();
+        idleTimer = null;
+        Toolkit.getDefaultToolkit().removeAWTEventListener(idleListener);
         staff = null;
         currentPage = null;
         lastWaitingCount = -1;
@@ -194,9 +214,9 @@ public class GuiUI {
                 {"pending", "Pending visits"}, {"newreturn", "Walk-in return"}, {"containers", "Containers"},
                 {"returns", "Returns"}, {"search", "Search"}, {"counsel", "Counselling"}, {"guide", "Patient guide"}};
         if (isManager()) return new String[][]{
-                {"containers", "Containers"}, {"pickups", "Pickups"}, {"reports", "Reports"}, {"returns", "Returns"}, {"search", "Search"}, {"pending", "Pending visits"}};
-        return new String[][]{
-                {"overview", "Overview"}, {"pending", "Pending visits"},
+                {"containers", "Containers"}, {"pickups", "Pickups"}, {"reports", "Reports"}, {"returns", "Returns"}, {"search", "Search"}};
+        return new String[][]{ // pending visits are a pharmacist task (spec 4.4), so neither role sees them
+                {"overview", "Overview"}, {"staff", "Staff"},
                 {"ailog", "AI log"}, {"system", "Data & settings"}};
     }
 
@@ -233,6 +253,7 @@ public class GuiUI {
             case "reports": body = reportsPage(); break;
             case "overview": body = overviewPage(); break;
             case "ailog": body = aiLogPage(); break;
+            case "staff": body = staffPage(); break;
             default: body = systemPage();
         }
         content.removeAll();
@@ -270,10 +291,12 @@ public class GuiUI {
     }
 
     private void toast(String msg) {
+        if (staff == null) return;
         JOptionPane.showMessageDialog(frame, msg, "PenReturn", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private void fail(String msg) {
+        if (staff == null) return;
         JOptionPane.showMessageDialog(frame, msg, "PenReturn", JOptionPane.WARNING_MESSAGE);
     }
 
@@ -347,7 +370,7 @@ public class GuiUI {
             if (r < 0) return;
             if (JOptionPane.showConfirmDialog(frame, "Cancel visit " + rows[r].getVisitNo() + "? It will be deleted.",
                     "Cancel visit", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
-            try { app.cancelVisit(rows[r].getVisitNo(), LocalDate.now()); }
+            try { app.cancelVisit(staff, rows[r].getVisitNo(), LocalDate.now()); }
             catch (ValidationException ex) { fail(ex.getMessage()); }
             show("pending");
         });
@@ -611,7 +634,7 @@ public class GuiUI {
             String text;
             boolean attached = false;
             try {
-                VisitPlan plan = app.previewVisit(visit, LocalDate.now());
+                VisitPlan plan = app.previewVisit(staff, visit, LocalDate.now());
                 need = SafetyChecks.required(plan.records);
                 StringBuilder sb = new StringBuilder("<b>Bin cards</b><br>");
                 for (int i = 0; i < plan.records.length; i++) {
@@ -665,7 +688,7 @@ public class GuiUI {
                 String problem = "";
                 @Override protected String[] doInBackground() {
                     try {
-                        String[] q = app.getAiHelper().generateCounsellingQuestions(r, c, x, "");
+                        String[] q = app.counsellingQuestions(staff, r, c, x, "");
                         try {
                             app.getFileManager().appendAiLog(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
                                     app.generateSlipId(), "Reason=" + r + ", Cond=" + c + ", Exp=" + x, q[0] + "\n" + q[1] + "\n" + q[2]);
@@ -673,7 +696,7 @@ public class GuiUI {
                             problem = "The AI audit log could not be saved: " + ioe.getMessage();
                         }
                         return q;
-                    } catch (AIServiceException ex) {
+                    } catch (AIServiceException | ValidationException ex) {
                         fromAi = false;
                         problem = ex.getMessage();
                         return AIHelper.getHardcodedChecklist();
@@ -716,7 +739,7 @@ public class GuiUI {
             if (JOptionPane.showConfirmDialog(frame, "Cancel visit " + visit.getVisitNo() + "? It will be deleted.",
                     "Cancel visit", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
             try {
-                app.cancelVisit(visit.getVisitNo(), LocalDate.now());
+                app.cancelVisit(staff, visit.getVisitNo(), LocalDate.now());
                 show("pending");
             } catch (ValidationException ex) {
                 fail(ex.getMessage());
@@ -795,7 +818,7 @@ public class GuiUI {
                     if (JOptionPane.showConfirmDialog(frame, "Seal " + c.getContainerId() + " (" + c.getCurrentCount() + "/" + c.getCapacity()
                             + ")? It will stop taking new items.", "Seal container", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
                         try {
-                            app.sealContainer(c.getContainerId(), LocalDate.now().toString());
+                            app.sealContainer(staff, c.getContainerId(), LocalDate.now().toString());
                         } catch (ValidationException | ContainerFullException | java.io.IOException ex) {
                             fail("The container was not sealed: " + ex.getMessage());
                             return;
@@ -875,7 +898,9 @@ public class GuiUI {
     }
 
     private JComponent pickupsPage() {
-        PickupRecord[][] history = app.pickupHistory();
+        PickupRecord[][] history;
+        try { history = app.pickupHistory(staff); }
+        catch (ValidationException ex) { return page("Pickups", null, emptyCard(ex.getMessage())); }
         Object[][] data = new Object[history.length][];
         for (int i = 0; i < history.length; i++) {
             PickupRecord first = history[i][0];
@@ -898,7 +923,7 @@ public class GuiUI {
             if (row < 0) { fail("Select a manifest in the table first."); return; }
             String id = (String) t.getModel().getValueAt(row, 0);
             try {
-                showText("Manifest " + id, app.manifestText(id));
+                showText("Manifest " + id, app.manifestText(staff, id));
             } catch (Exception ex) {
                 fail("Could not open the manifest: " + ex.getMessage());
             }
@@ -958,7 +983,7 @@ public class GuiUI {
         final String[] filter = new String[4]; // as they were when Search was pressed
         final Runnable run = () -> {
             try {
-                SearchPage sp = app.searchReturns(filter[0], filter[1], filter[2], filter[3], pageNo[0]);
+                SearchPage sp = app.searchReturns(staff, filter[0], filter[1], filter[2], filter[3], pageNo[0]);
                 pageNo[0] = sp.page;
                 model.setRowCount(0);
                 for (int i = 0; i < sp.rows.length; i++) {
@@ -1019,7 +1044,7 @@ public class GuiUI {
     /** Detail of one return; a pharmacist also gets a Void button (cause prompt, then confirm). */
     private void returnDetailDialog(String slipId, Runnable refresh) {
         try {
-            ReturnDetail d = app.returnDetail(slipId);
+            ReturnDetail d = app.returnDetail(staff, slipId);
             StringBuilder sb = new StringBuilder();
             String[] lines = d.fieldLines();
             for (int i = 0; i < lines.length; i++) sb.append(lines[i]).append('\n');
@@ -1104,10 +1129,10 @@ public class GuiUI {
             new SwingWorker<String, Void>() {
                 @Override protected String doInBackground() {
                     try {
-                        String[] q = app.getAiHelper().generateCounsellingQuestions(r, c, x,
+                        String[] q = app.counsellingQuestions(staff, r, c, x,
                                 ClinicalValidator.maskSensitiveNumbers(note.getText().trim()));
                         return "<b>Suggested questions</b><br>" + Ui.esc(q[0]) + "<br>" + Ui.esc(q[1]) + "<br>" + Ui.esc(q[2]);
-                    } catch (AIServiceException ex) {
+                    } catch (AIServiceException | ValidationException ex) {
                         String[] f = AIHelper.getHardcodedChecklist();
                         StringBuilder sb = new StringBuilder("<b>AI unavailable, use the standard checklist</b><br>");
                         for (int i = 0; i < f.length; i++) sb.append(Ui.esc(f[i])).append("<br>");
@@ -1165,7 +1190,7 @@ public class GuiUI {
             String month = askMonth("Monthly report");
             if (month == null) return;
             try {
-                MonthlyReport rep = app.monthlyReport(month, LocalDate.now());
+                MonthlyReport rep = app.monthlyReport(staff, month, LocalDate.now());
                 String text = rep.generate();
                 showText("Monthly report", text);
                 saveReportFile(rep.getFileName(), text);
@@ -1178,12 +1203,12 @@ public class GuiUI {
             try {
                 LocalDate today = LocalDate.now();
                 String month = PenReturnApp.reportMonth(typed, today);
-                showText("Export " + month, app.exportText(month, today));
+                showText("Export " + month, app.exportText(staff, month, today));
                 try {
-                    toast("Exported to " + app.exportMonth(month, today, false));
+                    toast("Exported to " + app.exportMonth(staff, month, today, false));
                 } catch (ValidationException ex) {
                     if (!"exists".equals(ex.getCode())) throw ex;
-                    if (confirmOverwrite(ex.getMessage())) toast("Exported to " + app.exportMonth(month, today, true));
+                    if (confirmOverwrite(ex.getMessage())) toast("Exported to " + app.exportMonth(staff, month, today, true));
                 }
             } catch (Exception ex) { fail("Export failed: " + ex.getMessage()); }
         }));
@@ -1196,7 +1221,7 @@ public class GuiUI {
                 String month = PenReturnApp.reportMonth(typed, today);
                 String[] chosen = chooseImports();
                 if (chosen == null) return;
-                ConsolidatedReport rep = app.consolidationReport(month, chosen, today);
+                ConsolidatedReport rep = app.consolidationReport(staff, month, chosen, today);
                 String text = rep.generate();
                 showText("Consolidation " + month, text);
                 saveReportFile(rep.getFileName(), text);
@@ -1247,6 +1272,7 @@ public class GuiUI {
 
     /** Saves into the reports folder, asking before an existing file is replaced. */
     private void saveReportFile(String fileName, String text) {
+        if (staff == null) return; // signed out meanwhile
         FileManager fm = app.getFileManager();
         try {
             try {
@@ -1306,7 +1332,7 @@ public class GuiUI {
         grid.add(stat("Patients waiting", String.valueOf(countWaiting())));
         grid.add(stat("Needle-attached returns", String.valueOf(breaches)));
         grid.add(stat("Counselled", String.valueOf(counselled)));
-        grid.add(stat("Pickups", String.valueOf(app.pickupHistory().length)));
+        grid.add(stat("Pickups", String.valueOf(app.manifestCount())));
         grid.add(stat("Incidents", String.valueOf(IncidentRecord.countCounted(app.getIncidents(), app.getIncidentCount(), app.getReturns(), app.getReturnCount()))));
         JPanel holder = new JPanel(new BorderLayout());
         holder.setOpaque(false);
@@ -1323,6 +1349,69 @@ public class GuiUI {
         c.add(v, BorderLayout.CENTER);
         return c;
     }
+
+    // =====================================================================
+    // STAFF MANAGEMENT (spec A2): PINs are typed twice in password boxes and never shown
+    // =====================================================================
+
+    private JComponent staffPage() {
+        String[][] rows;
+        try { rows = app.staffRows(staff); }
+        catch (ValidationException ex) { return page("Staff", null, emptyCard(ex.getMessage())); }
+        final JTable table = new JTable(new DefaultTableModel(rows, new String[]{"ID", "Name", "Role", "Status"}) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        });
+        Ui.styleTable(table);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+
+        JButton add = Ui.primary("Add account");
+        add.addActionListener(e -> {
+            JTextField name = Ui.field(20);
+            JComboBox<String> role = new JComboBox<>(new String[]{"PHARMACIST", "MANAGER", "ADMIN"});
+            JPasswordField p1 = Ui.password(10), p2 = Ui.password(10);
+            JPanel form = Ui.stack(8);
+            Ui.add(form, Ui.labelled("Name (2-40 characters)", name));
+            Ui.add(form, Ui.labelled("Role", role));
+            Ui.add(form, Ui.labelled("PIN (4 digits)", p1));
+            Ui.add(form, Ui.labelled("Enter the PIN again", p2));
+            if (JOptionPane.showConfirmDialog(frame, form, "Add account", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+            try {
+                Staff s = app.addStaff(staff, name.getText(), (String) role.getSelectedItem(), new String(p1.getPassword()), new String(p2.getPassword()));
+                toast("Added " + s.getStaffId() + " (" + s.getName() + ").");
+            } catch (Exception ex) { fail(message(ex)); }
+            show("staff");
+        });
+        JButton off = Ui.danger("Deactivate");
+        off.addActionListener(e -> setActive(table, false));
+        JButton on = Ui.secondary("Reactivate");
+        on.addActionListener(e -> setActive(table, true));
+        JButton reset = Ui.secondary("Reset PIN");
+        reset.addActionListener(e -> {
+            int r = selectedModelRow(table);
+            if (r < 0) { fail("Select an account in the table first."); return; }
+            String id = (String) table.getModel().getValueAt(r, 0);
+            JPasswordField p1 = Ui.password(10), p2 = Ui.password(10);
+            JPanel form = Ui.stack(8);
+            Ui.add(form, Ui.labelled("New PIN for " + id + " (4 digits)", p1));
+            Ui.add(form, Ui.labelled("Enter the PIN again", p2));
+            if (JOptionPane.showConfirmDialog(frame, form, "Reset PIN", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+            try {
+                app.resetPin(staff, id, new String(p1.getPassword()), new String(p2.getPassword()));
+                toast("PIN reset for " + id + ".");
+            } catch (Exception ex) { fail(message(ex)); }
+        });
+        return page("Staff", rows.length + " accounts. PINs are never shown; accounts are never deleted.", Ui.tableBox(table), reset, on, off, add);
+    }
+
+    private void setActive(JTable table, boolean active) {
+        int r = selectedModelRow(table);
+        if (r < 0) { fail("Select an account in the table first."); return; }
+        try { app.setStaffActive(staff, (String) table.getModel().getValueAt(r, 0), active); }
+        catch (Exception ex) { fail(message(ex)); }
+        show("staff");
+    }
+
+    private static String message(Exception ex) { return ex.getMessage() == null ? ex.toString() : ex.getMessage(); }
 
     private JComponent aiLogPage() {
         int[] n = new int[1];

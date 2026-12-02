@@ -144,7 +144,9 @@ public class InputReader {
      */
     public String readPin(String prompt) {
         while (true) {
-            String input = readLine(prompt);
+            java.io.Console con = System.console(); // no echo when there is a real console
+            char[] pw = con == null ? null : con.readPassword("%s", prompt);
+            String input = con == null ? readLine(prompt) : (pw == null ? "" : new String(pw).trim());
             if (!input.isEmpty()) {
                 return input;
             }

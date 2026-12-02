@@ -179,15 +179,161 @@ public class PenReturnApp {
     // AUTHENTICATION
     // =========================================================================
 
-    public Staff authenticate(String staffId, String pin) {
-        if (staffId == null || pin == null) return null;
+    // Login lock (spec 4.3): 3 wrong attempts on one account lock it for 60 s. Counts are kept only for
+    // real accounts, in arrays parallel to staffList (so there is nothing to evict); unknown IDs are not
+    // tracked and fail with the same message.
+    static final int LOGIN_TRIES = 3;
+    static final long LOCK_MILLIS = 60_000L;
+    /** Clock in milliseconds; tests replace it so they need not sleep. */
+    java.util.function.LongSupplier clock = System::currentTimeMillis;
+    private final int[] loginFails = new int[FileManager.MAX_USERS];
+    private final long[] loginLockEnd = new long[FileManager.MAX_USERS];
+
+    /**
+     * Logs in: returns the staff member, or throws ValidationException("Login failed") for a wrong PIN,
+     * unknown ID, inactive account or locked ID alike (nothing tells them apart). The third wrong
+     * attempt locks the account for 60 s (a correct PIN is refused meanwhile); a correct login resets the count.
+     */
+    public synchronized Staff login(String staffId, String pin) throws ValidationException {
+        String key = staffId == null ? "" : staffId.trim();
+        long now = clock.getAsLong();
+        int t = -1;
+        for (int i = 0; i < staffCount; i++) if (staffList[i] != null && staffList[i].getStaffId().equalsIgnoreCase(key)) { t = i; break; }
+        if (t < 0) throw new ValidationException("Login failed");
+        if (loginLockEnd[t] > now) throw new ValidationException("Login failed");
+        loginLockEnd[t] = 0;
+        Staff found = staffList[t];
+        if (found.isActive() && pin != null && found.verifyPin(pin.trim())) {
+            loginFails[t] = 0;
+            return found;
+        }
+        if (++loginFails[t] >= LOGIN_TRIES) { loginFails[t] = 0; loginLockEnd[t] = now + LOCK_MILLIS; }
+        throw new ValidationException("Login failed");
+    }
+
+    // =========================================================================
+    // PERMISSIONS (spec 4.4-4.6)
+    // =========================================================================
+
+    /** Refuses with nothing changed unless this active staff member's role may do the action (see Staff.menuItems). */
+    private static void require(Staff staff, String action) throws ValidationException {
+        if (staff == null || !staff.isActive() || !staff.can(action))
+            throw new ValidationException("Your role is not allowed to do this.");
+    }
+
+    // =========================================================================
+    // STAFF MANAGEMENT (spec A2, administrator only)
+    // =========================================================================
+
+    /** One row per account: id, name, role, status. Never the PIN. */
+    public String[][] staffRows(Staff admin) throws ValidationException {
+        require(admin, "staff");
+        String[][] rows = new String[staffCount][];
+        for (int i = 0; i < staffCount; i++) rows[i] = new String[]{staffList[i].getStaffId(), staffList[i].getName(), staffList[i].getRole(), staffList[i].getStatus()};
+        return rows;
+    }
+
+    /** A users.txt that was cut at 50 lines must not be saved over: the lines beyond it would be lost. */
+    private void requireUsersComplete() throws ValidationException {
+        if (fileManager.isUsersTruncated())
+            throw new ValidationException("users.txt has more than " + FileManager.MAX_USERS + " accounts, so staff changes are blocked. Fix the file first.");
+    }
+
+    private static void checkPins(String pin1, String pin2) throws ValidationException {
+        if (pin1 == null || !pin1.matches("[0-9]{4}")) throw new ValidationException("The PIN must be exactly 4 digits.");
+        if (!pin1.equals(pin2)) throw new ValidationException("The two PINs do not match.");
+    }
+
+    private Staff staffById(String id) throws ValidationException {
+        String want = id == null ? "" : id.trim();
+        for (int i = 0; i < staffCount; i++) if (staffList[i].getStaffId().equalsIgnoreCase(want)) return staffList[i];
+        throw new ValidationException("No staff account " + want + ".");
+    }
+
+    /**
+     * Adds an account: name 2-40 characters with no | and no 9+ digit run, role PHARMACIST / MANAGER / ADMIN,
+     * PIN of 4 digits entered twice. The ID is the role letter (S, M, A) plus the highest existing number
+     * of that letter + 1 (first ones S101, M201, A301, as in the demo data). Maximum 50 accounts ("full").
+     * Saved at once; if the save fails the account is removed again and the IOException is thrown.
+     */
+    public Staff addStaff(Staff admin, String name, String role, String pin1, String pin2) throws ValidationException, IOException {
+        require(admin, "staff");
+        requireUsersComplete();
+        String n = name == null ? "" : name.trim();
+        if (n.length() < 2 || n.length() > 40) throw new ValidationException("The name must be 2 to 40 characters.");
+        if (n.indexOf('|') >= 0) throw new ValidationException("The name cannot contain |.");
+        for (int i = 0; i < n.length(); i++) if (Character.isISOControl(n.charAt(i))) throw new ValidationException("The name cannot contain line breaks or control characters.");
+        if (n.toLowerCase().startsWith("<html")) throw new ValidationException("Enter a plain name."); // Swing would render it
+        try { ClinicalValidator.requireNoLongNumber(n); }
+        catch (ValidationException e) { throw new ValidationException(e.getCode(), "Remove the long number from the name."); }
+        String r = role == null ? "" : role.trim().toUpperCase();
+        if (!r.equals("PHARMACIST") && !r.equals("MANAGER") && !r.equals("ADMIN")) throw new ValidationException("The role must be PHARMACIST, MANAGER or ADMIN.");
+        checkPins(pin1, pin2);
+        if (staffCount >= FileManager.MAX_USERS) throw new ValidationException("full", "The staff list is full (maximum " + FileManager.MAX_USERS + " accounts).");
+        char letter = r.equals("PHARMACIST") ? 'S' : r.equals("MANAGER") ? 'M' : 'A';
+        int top = letter == 'S' ? 100 : letter == 'M' ? 200 : 300;
         for (int i = 0; i < staffCount; i++) {
-            Staff s = staffList[i];
-            if (s != null && s.getStaffId().equalsIgnoreCase(staffId.trim()) && s.verifyPin(pin.trim())) {
-                return s;
+            String sid = staffList[i].getStaffId();
+            if (sid.length() > 1 && Character.toUpperCase(sid.charAt(0)) == letter && sid.substring(1).matches("[0-9]{1,6}"))
+                top = Math.max(top, Integer.parseInt(sid.substring(1)));
+        }
+        String id = letter + String.valueOf(top + 1);
+        Staff s = r.equals("PHARMACIST") ? new Pharmacist(id, n, pin1) : r.equals("MANAGER") ? new PharmacyManager(id, n, pin1) : new Administrator(id, n, pin1);
+        if (staffList.length <= staffCount) staffList = java.util.Arrays.copyOf(staffList, staffCount + 10);
+        staffList[staffCount++] = s;
+        try {
+            fileManager.saveUsers(staffList, staffCount);
+        } catch (IOException e) {
+            staffList[--staffCount] = null;
+            throw e;
+        }
+        return s;
+    }
+
+    /**
+     * Deactivates (active=false) or reactivates an account. Never yourself, and at least one ACTIVE
+     * administrator must remain. Accounts are never deleted. Saved at once; a failed save puts the status back.
+     */
+    public void setStaffActive(Staff admin, String staffId, boolean active) throws ValidationException, IOException {
+        require(admin, "staff");
+        requireUsersComplete();
+        Staff s = staffById(staffId);
+        if (!active) {
+            if (s.getStaffId().equalsIgnoreCase(admin.getStaffId())) throw new ValidationException("You cannot deactivate your own account.");
+            if (s.isActive() && s instanceof Administrator) {
+                int others = 0;
+                for (int i = 0; i < staffCount; i++) if (staffList[i] != s && staffList[i] instanceof Administrator && staffList[i].isActive()) others++;
+                if (others == 0) throw new ValidationException("At least one active administrator must remain.");
             }
         }
-        return null;
+        String old = s.getStatus();
+        s.setStatus(active ? "ACTIVE" : "INACTIVE");
+        try {
+            fileManager.saveUsers(staffList, staffCount);
+        } catch (IOException e) {
+            s.setStatus(old);
+            throw e;
+        }
+    }
+
+    /**
+     * Sets a new PIN (4 digits entered twice) for another account. Staff cannot change their own PIN and
+     * there is no such method for them; an administrator resetting their own PIN is refused too.
+     */
+    public void resetPin(Staff admin, String staffId, String pin1, String pin2) throws ValidationException, IOException {
+        require(admin, "staff");
+        requireUsersComplete();
+        Staff s = staffById(staffId);
+        if (s.getStaffId().equalsIgnoreCase(admin.getStaffId())) throw new ValidationException("Staff cannot change their own PIN. Ask another administrator.");
+        checkPins(pin1, pin2);
+        String old = s.pin;
+        s.pin = pin1;
+        try {
+            fileManager.saveUsers(staffList, staffCount);
+        } catch (IOException e) {
+            s.pin = old;
+            throw e;
+        }
     }
 
     // =========================================================================
@@ -398,7 +544,8 @@ public class PenReturnApp {
      * replacement ACTIVE bin of the same type and capacity. Saves; if it cannot save, memory is
      * put back. Returns the new ACTIVE bin.
      */
-    public CollectionContainer sealContainer(String id, String date) throws ValidationException, ContainerFullException, IOException {
+    public CollectionContainer sealContainer(Staff staff, String id, String date) throws ValidationException, ContainerFullException, IOException {
+        require(staff, "seal");
         CollectionContainer c = findContainer(id);
         if (c == null) throw new ValidationException("Container " + id + " not found.");
         if (!"ACTIVE".equalsIgnoreCase(c.getStatus())) throw new ValidationException("Container " + id + " is already " + c.getStatus() + ".");
@@ -445,7 +592,8 @@ public class PenReturnApp {
     }
 
     /** The records and bins a visit would use, with nothing changed (for the pharmacist's bin cards). */
-    public VisitPlan previewVisit(PendingReturn visit, LocalDate date) throws ValidationException, ContainerFullException {
+    public VisitPlan previewVisit(Staff staff, PendingReturn visit, LocalDate date) throws ValidationException, ContainerFullException {
+        require(staff, "complete");
         return planVisit(ReturnRecord.buildRecords(visit, date), date.toString());
     }
 
@@ -512,6 +660,7 @@ public class PenReturnApp {
                                      boolean noticeAcknowledged, boolean counselled, boolean aiUsed,
                                      String incidentNote, ReplacementConfirmer confirm)
             throws ValidationException, SafetyGateException, ContainerFullException, IOException {
+        require(staff, "complete");
         String day = date.toString();
         String visitNo = visit.getVisitNo();
         boolean walkIn = visitNo == null || visitNo.isEmpty();
@@ -585,7 +734,8 @@ public class PenReturnApp {
     }
 
     /** Cancels a pending visit: deletes it from pending.txt; nothing else changes (spec P6). */
-    public void cancelVisit(String visitNo, LocalDate date) throws ValidationException {
+    public void cancelVisit(Staff staff, String visitNo, LocalDate date) throws ValidationException {
+        require(staff, "cancel");
         String day = date.toString();
         if (visitNo == null || fileManager.findPending(visitNo, day) == null) throw new ValidationException("No pending visit found.");
         if (!fileManager.removePending(visitNo, day)) throw new ValidationException("server", "Could not cancel the visit. Nothing was changed.");
@@ -623,6 +773,7 @@ public class PenReturnApp {
      * together; if that fails memory is put back and the IOException is thrown.
      */
     public ReturnRecord voidReturn(String slipId, Staff staff, String cause, LocalDate date) throws ValidationException, IOException {
+        require(staff, "void");
         int idx = indexOfSlip(slipId);
         if (idx < 0) throw new ValidationException("No return found with slip ID " + (slipId == null ? "" : slipId.trim()) + ".");
         ReturnRecord old = returns[idx];
@@ -662,7 +813,8 @@ public class PenReturnApp {
      * reason: one of the five reasons. Needle-only records (reason N/A) never match a reason.
      * Newest first (date, then slip id), 10 per page; page is 0-based and kept inside the range.
      */
-    public SearchPage searchReturns(String slip, String from, String to, String reason, int page) throws ValidationException {
+    public SearchPage searchReturns(Staff staff, String slip, String from, String to, String reason, int page) throws ValidationException {
+        require(staff, "search");
         String wantSlip = null;
         if (slip != null && !slip.trim().isEmpty()) wantSlip = normaliseSlip(slip.trim());
         LocalDate d1 = parseDay(from, "start date"), d2 = parseDay(to, "end date");
@@ -725,7 +877,8 @@ public class PenReturnApp {
     }
 
     /** All 15 fields of one return plus the incidents with its slip id. */
-    public ReturnDetail returnDetail(String slipId) throws ValidationException {
+    public ReturnDetail returnDetail(Staff staff, String slipId) throws ValidationException {
+        require(staff, "search");
         int idx = indexOfSlip(slipId);
         if (idx < 0) throw new ValidationException("No return found with slip ID " + (slipId == null ? "" : slipId.trim()) + ".");
         String slip = returns[idx].getSlipId();
@@ -751,6 +904,7 @@ public class PenReturnApp {
      */
     public ManifestReport recordPickup(String[] containerIds, String date, String contractor, Staff staff, LocalDate today)
             throws ValidationException, IOException {
+        require(staff, "pickup");
         if (staff == null || today == null) throw new ValidationException("A staff member and a date are needed to record a pickup.");
         if (containerIds == null || containerIds.length == 0) throw new ValidationException("Select at least one sealed container.");
         LocalDate day = parseDay(date, "pickup date");
@@ -816,7 +970,15 @@ public class PenReturnApp {
     }
 
     /** One row per manifest, newest first (date, then manifest id); each row holds that manifest's lines. */
-    public PickupRecord[][] pickupHistory() {
+    public PickupRecord[][] pickupHistory(Staff staff) throws ValidationException {
+        require(staff, "history");
+        return history();
+    }
+
+    /** How many manifests there are (the administrator KPI needs the count only). */
+    public int manifestCount() { return history().length; }
+
+    private PickupRecord[][] history() {
         PickupRecord[][] out = new PickupRecord[pickupCount][];
         int n = 0;
         for (int i = 0; i < pickupCount; i++) {
@@ -847,7 +1009,8 @@ public class PenReturnApp {
     }
 
     /** The saved manifest file's text; rebuilt from pickups.txt when there is no file (older records). */
-    public String manifestText(String manifestId) throws ValidationException, IOException {
+    public String manifestText(Staff staff, String manifestId) throws ValidationException, IOException {
+        require(staff, "history");
         PickupRecord[] lines = linesOf(manifestId == null ? "" : manifestId.trim());
         if (lines.length == 0) throw new ValidationException("No manifest found with ID " + manifestId + ".");
         File f = manifestFile(lines[0].getManifestId());
@@ -860,7 +1023,7 @@ public class PenReturnApp {
 
     /** Distinct contractor names from the history, most recent first (case is ignored when comparing). */
     public String[] contractorNames() {
-        PickupRecord[][] history = pickupHistory();
+        PickupRecord[][] history = history();
         String[] out = new String[history.length];
         int n = 0;
         for (int i = 0; i < history.length; i++) {
@@ -887,7 +1050,8 @@ public class PenReturnApp {
     }
 
     /** Builds the monthly report (spec M6). Nothing is written: save it with the file manager's saveReport. */
-    public MonthlyReport monthlyReport(String month, LocalDate today) throws ValidationException {
+    public MonthlyReport monthlyReport(Staff staff, String month, LocalDate today) throws ValidationException {
+        require(staff, "report");
         String m = reportMonth(month, today);
         if (!m.equals(today.toString().substring(0, 7)) && !hasData(m)) throw new ValidationException("No records for " + m + ".");
         return new MonthlyReport("REP-M-" + branchId + "-" + m.replace("-", ""), today.toString(), branchId, m,
@@ -903,17 +1067,20 @@ public class PenReturnApp {
     }
 
     /** The text of this branch's export file for one month. */
-    public String exportText(String month, LocalDate today) throws ValidationException {
+    public String exportText(Staff staff, String month, LocalDate today) throws ValidationException {
+        require(staff, "export");
         return FileManager.exportText(reportMonth(month, today), returns, returnCount, branchId);
     }
 
     /** Writes the export file for one month and returns its path; code "exists" unless overwrite. */
-    public String exportMonth(String month, LocalDate today, boolean overwrite) throws ValidationException, IOException {
+    public String exportMonth(Staff staff, String month, LocalDate today, boolean overwrite) throws ValidationException, IOException {
+        require(staff, "export");
         return fileManager.exportConsolidation(reportMonth(month, today), returns, returnCount, branchId, overwrite);
     }
 
     /** Consolidation report over the named files of the imports folder (spec M7). Changes no data and writes nothing. */
-    public ConsolidatedReport consolidationReport(String month, String[] fileNames, LocalDate today) throws ValidationException {
+    public ConsolidatedReport consolidationReport(Staff staff, String month, String[] fileNames, LocalDate today) throws ValidationException {
+        require(staff, "export");
         String m = reportMonth(month, today);
         if (fileNames.length > ConsolidatedReport.MAX_FILES)
             throw new ValidationException("Choose at most " + ConsolidatedReport.MAX_FILES + " import files.");
@@ -938,11 +1105,18 @@ public class PenReturnApp {
 
     // Getters for UI layer
     public FileManager getFileManager() { return fileManager; }
-    public AIHelper getAiHelper() { return aiHelper; }
+    AIHelper getAiHelper() { return aiHelper; }
+
+    /** The AI counselling questions (pharmacist only, spec P4). */
+    public String[] counsellingQuestions(Staff staff, String reason, String condition, String expiry, String note)
+            throws ValidationException, AIServiceException {
+        require(staff, "counselling");
+        return aiHelper.generateCounsellingQuestions(reason, condition, expiry, note);
+    }
     public String getBranchId() { return branchId; }
     public String getPenBodyStream() { return penBodyStream; }
     public int getMaxStorageDays() { return maxStorageDays; }
-    public Staff[] getStaffList() { return staffList; }
+    Staff[] getStaffList() { return staffList; }
     public int getStaffCount() { return staffCount; }
     public CollectionContainer[] getContainers() { return containers; }
     public int getContainerCount() { return containerCount; }

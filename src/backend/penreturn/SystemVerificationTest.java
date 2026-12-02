@@ -543,8 +543,8 @@ public class SystemVerificationTest {
             check(app.getReturnCount() == 2 && app.generateSlipId().equals("B101-RET-0005"), "slip id after RET-0001 and RET-0004 is 0005, was " + app.generateSlipId());
             check(app.generateManifestId().equals("B101-MAN-0004"), "manifest id is 0004, was " + app.generateManifestId());
             check(app.generateIncidentId().equals("B101-INC-0003"), "incident id is 0003, was " + app.generateIncidentId());
-            check(app.sealContainer("SC-B101-03", "2026-11-20").getContainerId().equals("SC-B101-04"), "sharps container id is 04");
-            check(app.sealContainer("PC-B101-02", "2026-11-20").getContainerId().equals("PC-B101-03"), "pen-body container id is 03");
+            check(app.sealContainer(PH, "SC-B101-03", "2026-11-20").getContainerId().equals("SC-B101-04"), "sharps container id is 04");
+            check(app.sealContainer(PH, "PC-B101-02", "2026-11-20").getContainerId().equals("PC-B101-03"), "pen-body container id is 03");
             System.out.println("  --> [PASS] Slip, manifest, incident and container ids all continue after the highest number.");
             passed++;
         } catch (Throwable t) {
@@ -587,8 +587,8 @@ public class SystemVerificationTest {
 
             // a pickup that cannot be saved leaves the container as it was
             int pc = app.getPickupCount();
-            app.sealContainer("PC-B101-01", java.time.LocalDate.now().toString());
-            try { app.recordPickup(new String[]{"PC-B101-01"}, null, "Co", ph, java.time.LocalDate.now()); check(false, "pickup save must throw"); }
+            app.sealContainer(PH, "PC-B101-01", java.time.LocalDate.now().toString());
+            try { app.recordPickup(new String[]{"PC-B101-01"}, null, "Co", MG, java.time.LocalDate.now()); check(false, "pickup save must throw"); }
             catch (java.io.IOException e) { /* expected */ }
             check(app.getPickupCount() == pc && app.findContainer("PC-B101-01").getStatus().equals("SEALED"), "pickup and container status restored");
 
@@ -598,7 +598,7 @@ public class SystemVerificationTest {
             int liveCount = live.getCurrentCount();
             File cf = new File(dir14, "containers.txt");
             check(cf.delete() && cf.mkdir() && new File(cf, "keep.txt").createNewFile(), "set up unwritable containers.txt");
-            try { app.sealContainer("SC-B101-01", "2026-11-21"); check(false, "container save must throw"); }
+            try { app.sealContainer(PH, "SC-B101-01", "2026-11-21"); check(false, "container save must throw"); }
             catch (java.io.IOException e) { /* expected */ }
             check(app.getContainerCount() == cc && live.getStatus().equals("ACTIVE") && live.getSealedDate().equals("-") && live.getCurrentCount() == liveCount, "container list restored");
 
@@ -832,14 +832,14 @@ public class SystemVerificationTest {
             app.planVisit(new BuiltRecord[] { rec(120, 0, false) }, "2026-11-22"); // exactly a whole bin is fine
 
             // manual seal: dated, replacement of the same type and capacity, saved
-            CollectionContainer fresh = app.sealContainer("PC-B101-01", "2026-11-23");
+            CollectionContainer fresh = app.sealContainer(PH, "PC-B101-01", "2026-11-23");
             check(fresh.getContainerId().equals("PC-B101-02") && fresh.getStatus().equals("ACTIVE") && fresh.getCapacity() == 100 && fresh instanceof PenBodyContainer, "manual seal opens the replacement");
             check(app.findContainer("PC-B101-01").getStatus().equals("SEALED") && app.findContainer("PC-B101-01").getSealedDate().equals("2026-11-23"), "sealed with the date");
             int[] cnt = new int[1];
             new FileManager(dir18.getAbsolutePath()).loadContainers(cnt);
             check(cnt[0] == app.getContainerCount(), "the seal was saved");
-            try { app.sealContainer("PC-B101-01", "2026-11-23"); check(false, "sealing a sealed bin must be refused"); } catch (ValidationException e) { /* expected */ }
-            try { app.sealContainer("PC-B101-02", "2026-11-23"); check(false, "sealing an empty bin must be refused"); } catch (ValidationException e) { /* expected */ }
+            try { app.sealContainer(PH, "PC-B101-01", "2026-11-23"); check(false, "sealing a sealed bin must be refused"); } catch (ValidationException e) { /* expected */ }
+            try { app.sealContainer(PH, "PC-B101-02", "2026-11-23"); check(false, "sealing an empty bin must be refused"); } catch (ValidationException e) { /* expected */ }
             rmTree(dir18);
 
             // a missing ACTIVE bin is created on load; ids = highest + 1; capacity copied from the latest bin
@@ -1068,11 +1068,11 @@ public class SystemVerificationTest {
             check(n1.equals("V-002") && n2.equals("V-003"), "numbers continue after the walk-in");
             cb = bytes(dir20, "containers.txt"); rb = bytes(dir20, "returns.txt"); ib = bytes(dir20, "incidents.txt");
             int rc = app.getReturnCount();
-            app.cancelVisit(n1, now);
+            app.cancelVisit(PH, n1, now);
             check(fm.findPending(n1, day) == null && fm.findPending(n2, day) != null, "only the cancelled visit is gone");
             check(app.getReturnCount() == rc && java.util.Arrays.equals(cb, bytes(dir20, "containers.txt")) && java.util.Arrays.equals(rb, bytes(dir20, "returns.txt"))
                     && java.util.Arrays.equals(ib, bytes(dir20, "incidents.txt")), "cancel changes no data file");
-            try { app.cancelVisit(n1, now); check(false, "cancel twice must refuse"); }
+            try { app.cancelVisit(PH, n1, now); check(false, "cancel twice must refuse"); }
             catch (ValidationException e) { check(e.getMessage().equals("No pending visit found."), "cancel message"); }
 
             // h) walk-in, needle only, and at most 5 groups
@@ -1166,7 +1166,7 @@ public class SystemVerificationTest {
             ReturnRecord vr = app.voidReturn(s2, ph, "wrong pen|\nlogged", now);
             check(vr.getAction().equals("VOIDED") && vr.toPipeString().equals(before2.replace("|BIOHAZARD_WHOLE_PEN_SHARPS|", "|VOIDED|")) && vr.toPipeString().split("\\|", -1).length == 15,
                     "voided row keeps all other fields: " + vr.toPipeString());
-            check(SearchPage.rowText(vr).endsWith("| Voided") && app.searchReturns(s2, null, null, null, 0).rows[0].isVoided(), "voided label in the search row");
+            check(SearchPage.rowText(vr).endsWith("| Voided") && app.searchReturns(PH, s2, null, null, null, 0).rows[0].isVoided(), "voided label in the search row");
             check(app.findContainer("SC-B101-01").getCurrentCount() == 3, "attached pen leaves the sharps bin");
             check(app.findContainer("PC-B101-01").getCurrentCount() == 2, "attached record leaves the pen-body bin untouched");
             check(app.getIncidentCount() == 2 && app.getIncidents()[0].getType().equals("NEEDLE_ATTACHED") && app.getIncidents()[1].getType().equals("VOID")
@@ -1192,7 +1192,7 @@ public class SystemVerificationTest {
             PendingReturn b = new PendingReturn("en", 2);
             b.addGroup(new PendingReturn.Group("NO", 2, "PARTIAL", future, "OTHER"));
             String bs = app.completeVisit(b, ph, now, allTicks(), false, false, false, "", null).records[0].getSlipId();
-            app.sealContainer("PC-B101-01", day);
+            app.sealContainer(PH, "PC-B101-01", day);
             byte[] cb = bytes(dir21, "containers.txt"), rb = bytes(dir21, "returns.txt"), ib = bytes(dir21, "incidents.txt");
             try { app.voidReturn(bs, ph, "cause", now); check(false, "sealed bin must refuse"); }
             catch (ValidationException e) { check(e.getMessage().contains("SEALED"), "sealed message: " + e.getMessage()); }
@@ -1232,7 +1232,7 @@ public class SystemVerificationTest {
             String kept = app.completeVisit(att1, ph, now, allTicks(), false, false, false, "kept note", null).records[0].getSlipId();
             app.voidReturn(gone, ph, "void cause", now);
             check(app.getIncidentCount() == 4 && IncidentRecord.countCounted(app.getIncidents(), app.getIncidentCount(), app.getReturns(), app.getReturnCount()) == 1, "only the live needle incident counts");
-            String rep = app.monthlyReport(day.substring(0, 7), now).generate();
+            String rep = app.monthlyReport(MG, day.substring(0, 7), now).generate();
             check(rep.contains("kept note") && rep.contains(kept) && !rep.contains("gone note") && !rep.contains("void cause") && !rep.contains(gone), "the report leaves out voided and VOID incidents");
             rmTree(dir21);
 
@@ -1240,8 +1240,8 @@ public class SystemVerificationTest {
             dir21 = java.nio.file.Files.createTempDirectory("penreturn-void").toFile();
             app = new PenReturnApp(new FileManager(dir21.getAbsolutePath()));
             String col = app.completeVisit(new PendingReturn("en", 2), ph, now, allTicks(), false, false, false, "", null).records[0].getSlipId();
-            app.sealContainer("SC-B101-01", day);
-            app.recordPickup(new String[]{"SC-B101-01"}, day, "Co", ph, now);
+            app.sealContainer(PH, "SC-B101-01", day);
+            app.recordPickup(new String[]{"SC-B101-01"}, day, "Co", MG, now);
             cb = bytes(dir21, "containers.txt"); rb = bytes(dir21, "returns.txt"); ib = bytes(dir21, "incidents.txt");
             try { app.voidReturn(col, ph, "cause", now); check(false, "collected bin must refuse"); }
             catch (ValidationException e) { check(e.getMessage().contains("COLLECTED"), "collected message: " + e.getMessage()); }
@@ -1278,40 +1278,40 @@ public class SystemVerificationTest {
             check(app.getReturnCount() == 25, "25 records loaded");
             String[] same = {"15", "0015", "00015", "B101-RET-0015", "b101-ret-15", " 15 "};
             for (int i = 0; i < same.length; i++) {
-                SearchPage sp = app.searchReturns(same[i], null, null, null, 0);
+                SearchPage sp = app.searchReturns(PH, same[i], null, null, null, 0);
                 check(sp.total == 1 && sp.rows[0].getSlipId().equals("B101-RET-0015"), "id search '" + same[i] + "'");
             }
-            SearchPage sp = app.searchReturns(null, "2026-03-02", "", "", 0);
+            SearchPage sp = app.searchReturns(PH, null, "2026-03-02", "", "", 0);
             check(sp.total == 5 && sp.rows[0].getSlipId().equals("B101-RET-0010") && sp.rows[4].getSlipId().equals("B101-RET-0006"), "single day, newest first");
-            sp = app.searchReturns("", "2026-03-01", "2026-03-03", null, 0);
+            sp = app.searchReturns(PH, "", "2026-03-01", "2026-03-03", null, 0);
             check(sp.total == 15 && sp.pageCount == 2 && sp.rows.length == 10 && sp.rows[0].getSlipId().equals("B101-RET-0015"), "range page 1");
-            sp = app.searchReturns("", "2026-03-01", "2026-03-03", null, 1);
+            sp = app.searchReturns(PH, "", "2026-03-01", "2026-03-03", null, 1);
             check(sp.page == 1 && sp.rows.length == 5 && sp.rows[4].getSlipId().equals("B101-RET-0001"), "range page 2");
-            sp = app.searchReturns(null, null, null, "side_effects", 0);
+            sp = app.searchReturns(PH, null, null, null, "side_effects", 0);
             check(sp.total == 4 && sp.rows[0].getSlipId().equals("B101-RET-0020"), "reason only; needle-only record 25 does not match");
-            sp = app.searchReturns(null, "2026-03-01", "2026-03-03", "SIDE_EFFECTS", 0);
+            sp = app.searchReturns(PH, null, "2026-03-01", "2026-03-03", "SIDE_EFFECTS", 0);
             check(sp.total == 3 && sp.rows[0].getSlipId().equals("B101-RET-0015"), "range plus reason");
-            sp = app.searchReturns(null, "2026-03-05", null, null, 0);
+            sp = app.searchReturns(PH, null, "2026-03-05", null, null, 0);
             check(sp.total == 5 && sp.rows[0].getSlipId().equals("B101-RET-0025"), "needle-only record matches a date search");
-            sp = app.searchReturns(null, null, null, null, 0);
+            sp = app.searchReturns(PH, null, null, null, null, 0);
             check(sp.total == 25 && sp.pageCount == 3 && sp.rows.length == 10 && sp.rows[0].getSlipId().equals("B101-RET-0025") && sp.rows[9].getSlipId().equals("B101-RET-0016"), "paging page 1 newest first");
-            check(app.searchReturns(null, null, null, null, 1).rows[0].getSlipId().equals("B101-RET-0015"), "page 2 starts at 15");
-            sp = app.searchReturns(null, null, null, null, 2);
+            check(app.searchReturns(PH, null, null, null, null, 1).rows[0].getSlipId().equals("B101-RET-0015"), "page 2 starts at 15");
+            sp = app.searchReturns(PH, null, null, null, null, 2);
             check(sp.rows.length == 5 && sp.rows[4].getSlipId().equals("B101-RET-0001"), "page 3 has the last 5");
-            check(app.searchReturns(null, null, null, null, 9).page == 2 && app.searchReturns(null, null, null, null, -3).page == 0, "page index is kept in range");
-            sp = app.searchReturns("999", null, null, null, 0);
+            check(app.searchReturns(PH, null, null, null, null, 9).page == 2 && app.searchReturns(PH, null, null, null, null, -3).page == 0, "page index is kept in range");
+            sp = app.searchReturns(PH, "999", null, null, null, 0);
             check(sp.total == 0 && sp.rows.length == 0 && sp.message.equals("No returns found."), "empty result is a message, not an exception");
-            check(app.searchReturns(null, "2027-01-01", null, null, 0).message.equals("No returns found."), "empty date result");
+            check(app.searchReturns(PH, null, "2027-01-01", null, null, 0).message.equals("No returns found."), "empty date result");
             String[][] bad = {{"abc", null, null, null}, {"0", null, null, null}, {"12345", null, null, null}, {"B999-RET-0001", null, null, null},
                     {null, "2026-02-30", null, null}, {null, "2026-03-05", "2026-03-01", null}, {null, null, "2026-03-01", null}, {null, "03/01/2026", null, null}, {null, null, null, "FOO"}};
             for (int i = 0; i < bad.length; i++) {
-                try { app.searchReturns(bad[i][0], bad[i][1], bad[i][2], bad[i][3], 0); check(false, "must refuse search " + i); }
+                try { app.searchReturns(PH, bad[i][0], bad[i][1], bad[i][2], bad[i][3], 0); check(false, "must refuse search " + i); }
                 catch (ValidationException e) { /* expected */ }
             }
-            ReturnDetail det = app.returnDetail("B101-RET-0003");
+            ReturnDetail det = app.returnDetail(PH, "B101-RET-0003");
             check(det.fieldLines().length == 15 && det.fieldLines()[0].equals("Slip ID: B101-RET-0003") && det.incidents.length == 1, "detail: 15 fields and its incident");
-            check(app.returnDetail("B101-RET-0004").incidents.length == 0, "detail of a slip without incidents");
-            try { app.returnDetail("B101-RET-0099"); check(false, "unknown detail must refuse"); } catch (ValidationException e) { /* expected */ }
+            check(app.returnDetail(PH, "B101-RET-0004").incidents.length == 0, "detail of a slip without incidents");
+            try { app.returnDetail(PH, "B101-RET-0099"); check(false, "unknown detail must refuse"); } catch (ValidationException e) { /* expected */ }
             check(!SearchPage.rowText(app.getReturns()[0]).contains("Voided"), "no Voided label on a live record");
             System.out.println("  --> [PASS] Void restores counts and refuses safely; search finds by id, day, range and reason with paging.");
             passed++;
@@ -1389,20 +1389,20 @@ public class SystemVerificationTest {
             // an older date recorded later sorts below; the date defaults to today; 60 characters pass
             app.recordPickup(new String[]{"PC-B101-01"}, null, long61.substring(1), ph, now);
             app.recordPickup(new String[]{"SC-B101-03"}, "2026-03-07", "eco/medi care", ph, now);
-            PickupRecord[][] h = app.pickupHistory();
+            PickupRecord[][] h = app.pickupHistory(MG);
             check(h.length == 3 && h[0][0].getManifestId().equals("B101-MAN-0002") && h[0][0].getDate().equals("2026-03-10")
                     && h[1][0].getManifestId().equals("B101-MAN-0003") && h[2].length == 2, "history newest first");
             String[] names = app.contractorNames();
             check(names.length == 2 && names[0].equals(long61.substring(1)) && names[1].equals("eco/medi care"), "distinct contractor names");
 
             PenReturnApp again = new PenReturnApp(new FileManager(dir22.getAbsolutePath()));
-            check(again.getPickupCount() == 4 && again.pickupHistory().length == 3 && again.sealedContainers().length == 0
-                    && again.findContainer("SC-B101-02").getStatus().equals("COLLECTED") && again.manifestText("B101-MAN-0001").equals(text)
+            check(again.getPickupCount() == 4 && again.pickupHistory(MG).length == 3 && again.sealedContainers().length == 0
+                    && again.findContainer("SC-B101-02").getStatus().equals("COLLECTED") && again.manifestText(MG, "B101-MAN-0001").equals(text)
                     && again.generateManifestId().equals("B101-MAN-0004"), "reload keeps state");
-            check(new File(dir22, "manifest_B101-MAN-0001.txt").delete() && again.manifestText("B101-MAN-0001").contains("Total Consigned Units: 35"), "manifest rebuilt without its file");
+            check(new File(dir22, "manifest_B101-MAN-0001.txt").delete() && again.manifestText(MG, "B101-MAN-0001").contains("Total Consigned Units: 35"), "manifest rebuilt without its file");
             writeLines(new File(dir22, "manifest_B101-MAN-0004.txt"), "orphan");
             check(again.generateManifestId().equals("B101-MAN-0005"), "an existing manifest file is never overwritten");
-            try { again.manifestText("B101-MAN-0099"); check(false, "unknown manifest"); } catch (ValidationException e) { /* expected */ }
+            try { again.manifestText(MG, "B101-MAN-0099"); check(false, "unknown manifest"); } catch (ValidationException e) { /* expected */ }
             System.out.println("  --> [PASS] Pickups collect all chosen bins under one manifest, refuse safely and keep history.");
             passed++;
         } catch (Throwable t) {
@@ -1438,7 +1438,7 @@ public class SystemVerificationTest {
             FileManager fm = new FileManager(dir23.getAbsolutePath());
             PenReturnApp app = new PenReturnApp(fm);
 
-            MonthlyReport month = app.monthlyReport("2026-11", now);
+            MonthlyReport month = app.monthlyReport(MG, "2026-11", now);
             String rep = month.generate();
             // hand computed: 7 live records, 3+2+5+1+6+7 = 24 pens, loose needles 4+9 = 13 (the attached one is not loose)
             String[] want = {"  Records: 7\n", "  Pens: 24\n", "  Loose needles: 13\n", "(left out of all totals): 1\n",
@@ -1452,15 +1452,15 @@ public class SystemVerificationTest {
             for (int i = 0; i < want.length; i++) check(rep.contains(want[i]), "monthly report lacks: " + want[i] + "\n" + rep);
             check(!rep.contains("gone") && !rep.contains("october") && !rep.contains("WARNING") && !rep.contains("B101-MAN-0002"), "excluded items");
 
-            try { app.monthlyReport("2025-01", now); check(false, "a past month without data is refused"); }
+            try { app.monthlyReport(MG, "2025-01", now); check(false, "a past month without data is refused"); }
             catch (ValidationException e) { /* expected */ }
-            String empty = app.monthlyReport("", now.plusMonths(3)).generate();
+            String empty = app.monthlyReport(MG, "", now.plusMonths(3)).generate();
             check(empty.contains("  Records: 0\n") && empty.contains("  Pens: 0\n") && empty.contains("Estimated total cost: RM 0.00")
                     && empty.contains("PICKUPS: 0 manifests, 0 items") && empty.contains("INCIDENTS: 0"), "empty month shows zeros");
-            check(app.monthlyReport("", now).getFileName().equals("monthly_2026-12.txt"), "blank is the current month");
+            check(app.monthlyReport(MG, "", now).getFileName().equals("monthly_2026-12.txt"), "blank is the current month");
             String[] bad = {"2027-01", "ALL", "2026-13", "2026-1", "x"};
             for (int i = 0; i < bad.length; i++) {
-                try { app.monthlyReport(bad[i], now); check(false, "must refuse month " + bad[i]); }
+                try { app.monthlyReport(MG, bad[i], now); check(false, "must refuse month " + bad[i]); }
                 catch (ValidationException e) { /* expected */ }
             }
 
@@ -1479,7 +1479,7 @@ public class SystemVerificationTest {
             String[] costs = {"COST_PER_PEN=abc", "COST_PER_PEN=-1", "COST_PER_PEN=Infinity", "BRANCH_ID=B101"};
             for (int i = 0; i < costs.length; i++) {
                 writeLines(new File(dir23, "config.txt"), costs[i]);
-                String d = new PenReturnApp(new FileManager(dir23.getAbsolutePath())).monthlyReport("2026-11", now).generate();
+                String d = new PenReturnApp(new FileManager(dir23.getAbsolutePath())).monthlyReport(MG, "2026-11", now).generate();
                 check(d.contains("WARNING: COST_PER_PEN") && d.contains("RM 18.50") && d.contains("Estimated total cost: RM 92.50"), "default cost for " + costs[i]);
             }
             System.out.println("  --> [PASS] Monthly numbers match the hand calculation; bad months and silent overwrites are refused.");
@@ -1506,14 +1506,14 @@ public class SystemVerificationTest {
             FileManager fm = new FileManager(dir24.getAbsolutePath());
             PenReturnApp app = new PenReturnApp(fm);
 
-            String path = app.exportMonth("2026-11", now, false);
+            String path = app.exportMonth(MG, "2026-11", now, false);
             check(new File(path).getName().equals("export_B101_2026-11.txt"), "export name: " + path);
             String[] out = new String(bytes(dir24, "export_B101_2026-11.txt"), "UTF-8").split("\r?\n");
             check(out.length == 3 && out[0].equals("B101|2026-11|2") && out[1].equals(mine) && out[2].equals(voided), "export header and lines, voided included");
-            try { app.exportMonth("2026-11", now, false); check(false, "export overwrite needs confirmation"); }
+            try { app.exportMonth(MG, "2026-11", now, false); check(false, "export overwrite needs confirmation"); }
             catch (ValidationException e) { check(e.getCode().equals("exists"), "exists code"); }
-            app.exportMonth("2026-11", now, true);
-            try { app.exportMonth("2027-01", now, false); check(false, "future export"); } catch (ValidationException e) { /* expected */ }
+            app.exportMonth(MG, "2026-11", now, true);
+            try { app.exportMonth(MG, "2027-01", now, false); check(false, "future export"); } catch (ValidationException e) { /* expected */ }
 
             File in = new File(fm.getImportsDir());
             String b2 = row("B102-RET-0001", "2026-11-03", "NO_LONGER_NEEDED", "PARTIAL", "UNKNOWN", "PREVENTABLE (REVIEW)", 2, 3, "N", "N", "X", "Y");
@@ -1527,7 +1527,7 @@ public class SystemVerificationTest {
                     row("B104-RET-0001", "2026-11-04", "SIDE_EFFECTS", "PARTIAL", "UNEXPIRED", "PREVENTABLE", 0, 4, "N", "N", "X", "N"));
             byte[] rb = bytes(dir24, "returns.txt"), cb = bytes(dir24, "containers.txt"), ib = bytes(dir24, "incidents.txt"), pb = bytes(dir24, "pickups.txt");
 
-            ConsolidatedReport rep = app.consolidationReport("2026-11", new String[]{"a_b102.txt", "b_header.txt", "c_month.txt", "d_own.txt", "e_repeat.txt"}, now);
+            ConsolidatedReport rep = app.consolidationReport(MG, "2026-11", new String[]{"a_b102.txt", "b_header.txt", "c_month.txt", "d_own.txt", "e_repeat.txt"}, now);
             String text = rep.generate();
             String[] want = {"a_b102.txt: branch B102, 1 records counted, 2 malformed, 2 duplicate", "WARNING: header count mismatch, declared 9, found 5",
                     "line 3 skipped: expected 15 fields", "line 6 skipped: date is outside 2026-11", "duplicate slip ID counted once: B101-RET-0001",
@@ -1538,7 +1538,7 @@ public class SystemVerificationTest {
             MonthlyReport.Totals all = rep.getOverall();
             check(all.records == 2 && all.pens == 5 && all.looseNeedles == 3 && all.voided == 1 && all.preventablePens == 2 && all.reviewPens == 3
                     && all.counselled == 1 && all.aiUsed == 1 && rep.getDuplicateCount() == 2 && text.contains("Estimated total cost: RM 50.00"), "overall totals");
-            ConsolidatedReport second = app.consolidationReport("2026-11", new String[]{"c_month.txt", "a_b102.txt", "f_b104.txt"}, now);
+            ConsolidatedReport second = app.consolidationReport(MG, "2026-11", new String[]{"c_month.txt", "a_b102.txt", "f_b104.txt"}, now);
             check(second.getBranchCount() == 3 && second.getDuplicateCount() == 3 && second.getOverall().records == 3
                     && second.getOverall().clinicianPens == 4, "a rejected file does not stop the others; duplicates across files");
             check(!new File(dir24, "consolidated_2026-11.txt").exists(), "building writes nothing");
@@ -1562,9 +1562,9 @@ public class SystemVerificationTest {
                 for (int i = 1; i < big.length; i++) big[i] = row("B20" + f + "-RET-" + i, "2026-11-05", "OTHER", "PARTIAL", "UNEXPIRED", "PREVENTABLE", 0, 1, "N", "N", "X", "N");
                 writeLines(new File(in, "i_" + f + ".txt"), big);
             }
-            ConsolidatedReport capped = app.consolidationReport("2026-11", new String[]{"i_0.txt", "i_1.txt"}, now);
+            ConsolidatedReport capped = app.consolidationReport(MG, "2026-11", new String[]{"i_0.txt", "i_1.txt"}, now);
             check(capped.getOverall().records == 601 && capped.generate().contains("i_1.txt: REJECTED, it would take"), "combined record limit");
-            try { app.consolidationReport("2026-11", new String[6], now); check(false, "6 files"); } catch (ValidationException e) { /* expected */ }
+            try { app.consolidationReport(MG, "2026-11", new String[6], now); check(false, "6 files"); } catch (ValidationException e) { /* expected */ }
 
             check(app.getReturnCount() == 3 && java.util.Arrays.equals(rb, bytes(dir24, "returns.txt")) && java.util.Arrays.equals(cb, bytes(dir24, "containers.txt"))
                     && java.util.Arrays.equals(ib, bytes(dir24, "incidents.txt")) && java.util.Arrays.equals(pb, bytes(dir24, "pickups.txt")), "local data unchanged");
@@ -1578,6 +1578,296 @@ public class SystemVerificationTest {
             rmTree(dir24);
         }
 
+        // SCENARIO 25: STAFF STATUS IN users.txt
+        System.out.println("\n[TEST SCENARIO 25] Staff status: 4-field lines are ACTIVE, INACTIVE cannot log in, bad status skipped...");
+        File dir25 = null;
+        try {
+            dir25 = java.nio.file.Files.createTempDirectory("penreturn-status").toFile();
+            writeLines(new File(dir25, "users.txt"),
+                    "T101|Alice|PHARMACIST|1111",
+                    "T102|Bob|PHARMACIST|2222|ACTIVE",
+                    "T103|Carol|PHARMACIST|3333|INACTIVE",
+                    "T104|Dan|PHARMACIST|4444|BANANA",
+                    "T105|Eve|MANAGER|5555|inactive");
+            FileManager fm = new FileManager(dir25.getAbsolutePath());
+            PenReturnApp app = new PenReturnApp(fm);
+            check(app.getStaffCount() == 4, "the BANANA line is skipped, 4 accounts load: " + app.getStaffCount());
+            check(app.login("T101", "1111").isActive() && app.login("T102", "2222").isActive(), "4-field and ACTIVE lines log in");
+            String[][] bad = {{"T103", "3333"}, {"T104", "4444"}, {"T105", "5555"}};
+            for (int i = 0; i < bad.length; i++) {
+                try { app.login(bad[i][0], bad[i][1]); check(false, "must not log in: " + bad[i][0]); }
+                catch (ValidationException e) { check(e.getMessage().equals("Login failed"), "plain login failure"); }
+            }
+            check(!app.getStaffList()[2].isActive() && app.getStaffList()[2].getStatus().equals("INACTIVE") && app.getStaffList()[3].getStatus().equals("INACTIVE"),
+                    "INACTIVE and lowercase inactive both load as INACTIVE");
+            String[] warns = fm.getWarnings();
+            boolean sawStatus = false;
+            for (int i = 0; i < warns.length; i++) {
+                if (warns[i].contains("status")) sawStatus = true;
+                String[] pins = {"1111", "2222", "3333", "4444", "5555"};
+                for (int p = 0; p < pins.length; p++) check(!warns[i].contains(pins[p]), "a warning must never hold a PIN: " + warns[i]);
+            }
+            check(sawStatus, "the unknown status is warned about");
+            fm.saveUsers(app.getStaffList(), app.getStaffCount());
+            String[] saved = new String(bytes(dir25, "users.txt"), "UTF-8").split("\r?\n");
+            check(saved.length == 4, "4 lines saved");
+            for (int i = 0; i < saved.length; i++) check(saved[i].split("\\|", -1).length == 5, "saved line has 5 fields: " + i);
+            check(saved[0].endsWith("|ACTIVE") && saved[2].endsWith("|INACTIVE") && saved[3].endsWith("|INACTIVE"), "saved statuses");
+            System.out.println("  --> [PASS] Status loads from 4 and 5 field lines, inactive accounts are refused, saved lines have 5 fields.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 25 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            rmTree(dir25);
+        }
+
+        // SCENARIO 26: PERMISSIONS BY ROLE
+        System.out.println("\n[TEST SCENARIO 26] Permissions: each role against each restricted action, refusals change nothing...");
+        File dir26 = null;
+        try {
+            java.time.LocalDate now = java.time.LocalDate.of(2026, 12, 2);
+            dir26 = java.nio.file.Files.createTempDirectory("penreturn-perm").toFile();
+            writeLines(new File(dir26, "config.txt"), "BRANCH_ID=B101");
+            writeLines(new File(dir26, "users.txt"), "S101|Alice|PHARMACIST|1234", "M201|Marcus|MANAGER|5678", "A301|Elena|ADMIN|9999");
+            writeLines(new File(dir26, "returns.txt"), row("B101-RET-0001", "2026-12-01", "OTHER", "PARTIAL", "UNEXPIRED", "PREVENTABLE", 1, 2, "N", "Y", "X", "N"));
+            PenReturnApp app = new PenReturnApp(new FileManager(dir26.getAbsolutePath()));
+            Administrator ad = new Administrator("A301", "Elena", "9999");
+            Staff[] roles = {PH, MG, ad};
+            String[] roleNames = {"pharmacist", "manager", "admin"};
+            boolean[][] allowed = {
+                    {true, true, true, true, false, false, false, false, false, true, false, false, false, false, true, false, false, true, true},
+                    {false, false, false, true, true, true, true, true, true, true, false, false, false, false, true, true, true, false, false},
+                    {false, false, false, false, false, false, false, false, false, false, true, true, true, true, false, false, false, false, false}};
+            check(PH.can("walkin") && !MG.can("walkin") && !ad.can("seal") && ad.can("kpi") && MG.can("history") && !PH.can("pickup"), "menuItems / can");
+
+            // pass 1: every refused call, plus an inactive and a missing staff member for every action: nothing may change
+            Staff off = new Pharmacist("S9", "Off", "1234", "INACTIVE");
+            String before = dirSnapshot(dir26);
+            for (int r = 0; r < roles.length; r++)
+                for (int a = 0; a < ACTS.length; a++)
+                    if (!allowed[r][a]) check(DENIED.equals(outcome(app, roles[r], a, now)), roleNames[r] + " must be refused: " + ACTS[a]);
+            for (int a = 0; a < ACTS.length; a++) {
+                check(DENIED.equals(outcome(app, off, a, now)), "inactive staff must be refused: " + ACTS[a]);
+                check(DENIED.equals(outcome(app, null, a, now)), "no staff must be refused: " + ACTS[a]);
+            }
+            check(before.equals(dirSnapshot(dir26)), "refused calls leave every file byte-identical");
+
+            // pass 2: each role is not refused for permission on what it may do
+            for (int r = 0; r < roles.length; r++)
+                for (int a = 0; a < ACTS.length; a++)
+                    if (allowed[r][a]) check(!DENIED.equals(outcome(app, roles[r], a, now)), roleNames[r] + " must be allowed: " + ACTS[a]);
+            System.out.println("  --> [PASS] 3 roles x 19 actions follow the spec; inactive and missing staff are refused; refusals change nothing.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 26 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            rmTree(dir26);
+        }
+
+        // SCENARIO 27: LOGIN LOCK
+        System.out.println("\n[TEST SCENARIO 27] Login: 3 wrong attempts lock an ID for 60 s, one message for every failure...");
+        File dir27 = null;
+        try {
+            dir27 = java.nio.file.Files.createTempDirectory("penreturn-login").toFile();
+            writeLines(new File(dir27, "users.txt"), "S101|Alice|PHARMACIST|1234", "M201|Marcus|MANAGER|5678", "A301|Elena|ADMIN|9999|INACTIVE");
+            PenReturnApp app = new PenReturnApp(new FileManager(dir27.getAbsolutePath()));
+            final long[] t = {1_000_000L};
+            app.clock = () -> t[0];
+
+            // the same message for wrong, unknown, inactive, locked and missing input
+            String[][] fails = {{"S101", "0000"}, {"NOPE", "1234"}, {"A301", "9999"}, {null, null}, {"", ""}};
+            ValidationException first = null;
+            for (int i = 0; i < fails.length; i++) {
+                try { app.login(fails[i][0], fails[i][1]); check(false, "must fail " + i); }
+                catch (ValidationException e) {
+                    if (first == null) first = e;
+                    check(e.getMessage().equals("Login failed") && e.getCode().equals(first.getCode()), "same failure for case " + i);
+                }
+            }
+            check(app.login("s101", " 1234 ").getStaffId().equals("S101"), "a correct login works (ID not case sensitive) and resets the count");
+
+            // counter reset: 2 wrong, ok, 2 wrong, ok
+            for (int round = 0; round < 2; round++) {
+                for (int i = 0; i < 2; i++) { try { app.login("M201", "0000"); check(false, "wrong PIN"); } catch (ValidationException e) { /* expected */ } }
+                check(app.login("M201", "5678") != null, "two wrong then correct still logs in (round " + round + ")");
+            }
+
+            // 3 wrong attempts lock; the correct PIN is refused until 60 s have passed
+            for (int i = 0; i < 3; i++) { try { app.login("S101", "0000"); check(false, "wrong PIN"); } catch (ValidationException e) { /* expected */ } }
+            try { app.login("S101", "1234"); check(false, "locked: the correct PIN must be refused"); }
+            catch (ValidationException e) { check(e.getMessage().equals("Login failed"), "locked looks like any failure"); }
+            t[0] += 59_999;
+            try { app.login("S101", "1234"); check(false, "still locked after 59.999 s"); } catch (ValidationException e) { /* expected */ }
+            check(app.login("M201", "5678") != null, "another ID is not locked");
+            t[0] += 1;
+            check(app.login("S101", "1234") != null, "the lock ends after 60 s");
+
+            // a locked ID stays locked while many unknown IDs are tried (the tracking list is bounded)
+            for (int i = 0; i < 3; i++) { try { app.login("S101", "0000"); } catch (ValidationException e) { /* expected */ } }
+            for (int i = 0; i < 250; i++) { try { app.login("X" + i, "0000"); check(false, "unknown"); } catch (ValidationException e) { /* expected */ } }
+            try { app.login("S101", "1234"); check(false, "the lock survives the flood of unknown IDs"); } catch (ValidationException e) { /* expected */ }
+            // unknown IDs are not tracked at all
+            for (int i = 0; i < 3; i++) { try { app.login("GHOST", "1234"); } catch (ValidationException e) { /* expected */ } }
+            t[0] += 60_000;
+            check(app.login("S101", "1234") != null, "the lock ends after 60 s again");
+            // attack 1: wrong PINs, then 100 unknown IDs, then more wrong PINs: the 3rd wrong try for the account still locks it
+            for (int i = 0; i < 2; i++) { try { app.login("M201", "0000"); check(false, "wrong PIN"); } catch (ValidationException e) { /* expected */ } }
+            for (int i = 0; i < 100; i++) { try { app.login("U" + i, "1234"); check(false, "unknown"); } catch (ValidationException e) { /* expected */ } }
+            try { app.login("M201", "0000"); check(false, "wrong PIN"); } catch (ValidationException e) { /* expected */ }
+            try { app.login("M201", "5678"); check(false, "locked after the 3rd wrong try"); } catch (ValidationException e) { /* expected */ }
+            // attack 2: the lock holds while 100+ other IDs fail
+            for (int i = 0; i < 120; i++) { try { app.login("V" + i, "0000"); } catch (ValidationException e) { /* expected */ } }
+            try { app.login("M201", "5678"); check(false, "still locked"); } catch (ValidationException e) { /* expected */ }
+            t[0] += 60_000;
+            check(app.login("M201", "5678") != null, "unlocked after 60 s");
+            System.out.println("  --> [PASS] Lock after 3 tries, ends after 60 s (injected clock), resets on success, one message for every failure.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 27 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            rmTree(dir27);
+        }
+
+        // SCENARIO 28: STAFF MANAGEMENT (A2)
+        System.out.println("\n[TEST SCENARIO 28] Staff management: add rules, ids, limit, deactivate, last admin, PIN reset, failed saves...");
+        File dir28 = null;
+        try {
+            dir28 = java.nio.file.Files.createTempDirectory("penreturn-staff").toFile();
+            writeLines(new File(dir28, "users.txt"), "S101|Alice|PHARMACIST|1234", "M201|Marcus|MANAGER|5678", "A301|Elena|ADMIN|9999");
+            FileManager fm = new FileManager(dir28.getAbsolutePath());
+            PenReturnApp app = new PenReturnApp(fm);
+            Administrator ad = (Administrator) app.getStaffList()[2];
+
+            // refused additions change neither memory nor file
+            byte[] u0 = bytes(dir28, "users.txt");
+            String[][] bad = {
+                    {"A", "PHARMACIST", "1234", "1234"}, {"x".repeat(41), "PHARMACIST", "1234", "1234"}, {"Bad|Name", "PHARMACIST", "1234", "1234"},
+                    {"Call 0123456789", "PHARMACIST", "1234", "1234"}, {"Dana\nLee", "PHARMACIST", "1234", "1234"}, {"Dana\tLee","PHARMACIST", "1234", "1234"}, {"Dana Lee", "BOSS", "1234", "1234"}, {"Dana Lee", null, "1234", "1234"},
+                    {"Dana Lee", "PHARMACIST", "123", "123"}, {"Dana Lee", "PHARMACIST", "12345", "12345"}, {"Dana Lee", "PHARMACIST", "12a4", "12a4"},
+                    {"Dana Lee", "PHARMACIST", "1234", "1235"}, {"Dana Lee", "PHARMACIST", null, null}, {null, "PHARMACIST", "1234", "1234"}};
+            for (int i = 0; i < bad.length; i++) {
+                try { app.addStaff(ad, bad[i][0], bad[i][1], bad[i][2], bad[i][3]); check(false, "must refuse add " + i); }
+                catch (ValidationException e) { /* expected */ }
+            }
+            check(app.getStaffCount() == 3 && java.util.Arrays.equals(u0, bytes(dir28, "users.txt")), "refused adds change nothing");
+
+            // ids: role letter + highest number + 1
+            check(app.addStaff(ad, "  Dana Lee ", "pharmacist", "4321", "4321").getStaffId().equals("S102"), "first new pharmacist is S102");
+            check(app.addStaff(ad, "Ben Ong", "PHARMACIST", "1111", "1111").getStaffId().equals("S103"), "next pharmacist is S103");
+            check(app.addStaff(ad, "Mia Lim", "MANAGER", "2222", "2222").getStaffId().equals("M202"), "next manager is M202");
+            Staff admin2 = app.addStaff(ad, "Raj Nair", "ADMIN", "3333", "3333");
+            check(admin2.getStaffId().equals("A302") && admin2.getName().equals("Raj Nair") && admin2.isActive(), "next admin is A302, active");
+            check(app.login("S102", "4321").getName().equals("Dana Lee"), "the new account can log in");
+            PenReturnApp reloaded = new PenReturnApp(new FileManager(dir28.getAbsolutePath()));
+            check(reloaded.getStaffCount() == 7 && reloaded.login("A302", "3333") != null, "the accounts are in users.txt");
+
+            // deactivate / reactivate
+            try { app.setStaffActive(ad, "a301", false); check(false, "not yourself"); } catch (ValidationException e) { /* expected */ }
+            try { app.setStaffActive(ad, "Q999", false); check(false, "unknown id"); } catch (ValidationException e) { /* expected */ }
+            app.setStaffActive(ad, "S102", false);
+            try { app.login("S102", "4321"); check(false, "inactive cannot log in"); } catch (ValidationException e) { check(e.getMessage().equals("Login failed"), "plain failure"); }
+            check(new PenReturnApp(new FileManager(dir28.getAbsolutePath())).getStaffList()[3].getStatus().equals("INACTIVE"), "status survives a reload");
+            app.setStaffActive(ad, "S102", true);
+            check(app.login("S102", "4321") != null, "reactivated");
+            // a deactivated administrator cannot act
+            app.setStaffActive(ad, "A302", false);
+            try { app.addStaff(admin2, "Zed Zed", "PHARMACIST", "1234", "1234"); check(false, "inactive admin"); } catch (ValidationException e) { /* expected */ }
+            // the last active administrator stays (an administrator that is not in the list tries it)
+            Administrator stranger = new Administrator("A999", "Outside", "0000");
+            try { app.setStaffActive(stranger, "A301", false); check(false, "last active admin"); }
+            catch (ValidationException e) { check(e.getMessage().contains("administrator"), "message names the rule"); }
+            check(app.getStaffList()[2].isActive(), "A301 is still active");
+            app.setStaffActive(ad, "A302", true);
+            app.setStaffActive(stranger, "A301", false); // A302 is active, so this one is allowed
+            app.setStaffActive(stranger, "A301", true);
+
+            // reset PIN
+            app.resetPin(ad, "S101", "7777", "7777");
+            try { app.login("S101", "1234"); check(false, "old PIN"); } catch (ValidationException e) { /* expected */ }
+            check(app.login("S101", "7777") != null, "new PIN works");
+            String[][] badPin = {{"123", "123"}, {"12345", "12345"}, {"abcd", "abcd"}, {"1234", "1235"}, {null, null}};
+            for (int i = 0; i < badPin.length; i++) {
+                try { app.resetPin(ad, "S101", badPin[i][0], badPin[i][1]); check(false, "must refuse PIN " + i); } catch (ValidationException e) { /* expected */ }
+            }
+            try { app.resetPin(ad, "A301", "1234", "1234"); check(false, "own PIN"); } catch (ValidationException e) { /* expected */ }
+            try { app.resetPin(ad, "Q999", "1234", "1234"); check(false, "unknown id"); } catch (ValidationException e) { /* expected */ }
+            check(app.login("S101", "7777") != null && app.login("A301", "9999") != null, "refused resets changed nothing");
+
+            // no PIN in any listing
+            String[][] rows = app.staffRows(ad);
+            check(rows.length == app.getStaffCount() && rows[0].length == 4, "id, name, role, status per account");
+            StringBuilder all = new StringBuilder();
+            for (int i = 0; i < rows.length; i++) all.append(String.join(" ", rows[i])).append(' ').append(app.getStaffList()[i]).append(' ');
+            String[] pins = {"7777", "5678", "9999", "4321", "1111", "2222", "3333"};
+            for (int i = 0; i < pins.length; i++) check(!all.toString().contains(pins[i]), "a PIN is shown: " + pins[i]);
+
+            // a save that fails puts everything back
+            byte[] good = bytes(dir28, "users.txt");
+            File uf = new File(dir28, "users.txt");
+            check(uf.delete() && uf.mkdir() && new File(uf, "keep.txt").createNewFile(), "set up unwritable users.txt");
+            int n = app.getStaffCount();
+            try { app.addStaff(ad, "Kim Lee", "MANAGER", "1212", "1212"); check(false, "the save must throw"); } catch (java.io.IOException e) { /* expected */ }
+            try { app.setStaffActive(ad, "S103", false); check(false, "the save must throw"); } catch (java.io.IOException e) { /* expected */ }
+            try { app.resetPin(ad, "S103", "9090", "9090"); check(false, "the save must throw"); } catch (java.io.IOException e) { /* expected */ }
+            check(app.getStaffCount() == n && app.getStaffList()[n] == null, "no account was added");
+            check(app.getStaffList()[4].isActive() && app.getStaffList()[4].verifyPin("1111"), "status and PIN are as they were");
+            check(uf.isDirectory() && new File(uf, "keep.txt").isFile() && !new File(dir28, "users.txt.tmp").exists(), "the file is as it was, no temp file left");
+            check(new File(uf, "keep.txt").delete() && uf.delete(), "clean up");
+            java.nio.file.Files.write(uf.toPath(), good);
+
+            // at most 50 accounts
+            int added = 0;
+            while (app.getStaffCount() < 50) { app.addStaff(ad, "Temp " + added, "PHARMACIST", "1234", "1234"); added++; }
+            try { app.addStaff(ad, "One More", "PHARMACIST", "1234", "1234"); check(false, "51st account"); }
+            catch (ValidationException e) { check(e.getCode().equals("full"), "code full"); }
+            check(app.getStaffCount() == 50 && new PenReturnApp(new FileManager(dir28.getAbsolutePath())).getStaffCount() == 50, "50 accounts in memory and file");
+            System.out.println("  --> [PASS] Add rules, ids, deactivate and last-admin rules, PIN reset, no PINs listed, failed saves undone, 50 limit.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 28 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            rmTree(dir28);
+        }
+        // SCENARIO 29: users.txt LONGER THAN THE LIMIT
+        System.out.println("\n[TEST SCENARIO 29] users.txt with more than 50 accounts: cut, backed up, staff saves blocked...");
+        File dir29 = null;
+        try {
+            dir29 = java.nio.file.Files.createTempDirectory("penreturn-long").toFile();
+            String[] lines = new String[51];
+            for (int i = 0; i < 51; i++) lines[i] = (i == 0 ? "A301|Elena|ADMIN|9999" : "S" + (200 + i) + "|Staff " + i + "|PHARMACIST|1234");
+            writeLines(new File(dir29, "users.txt"), lines);
+            FileManager fm = new FileManager(dir29.getAbsolutePath());
+            PenReturnApp app = new PenReturnApp(fm);
+            check(app.getStaffCount() == 50 && fm.isUsersTruncated(), "50 load and the cut is noticed");
+            boolean backup = false;
+            File[] all = dir29.listFiles();
+            for (int i = 0; i < all.length; i++) if (all[i].getName().startsWith("users.txt.bad-")) backup = true;
+            check(backup, "the file is copied to users.txt.bad-<timestamp> first");
+            Staff admin = app.getStaffList()[0];
+            byte[] before = bytes(dir29, "users.txt");
+            try { app.addStaff(admin, "Nobody", "PHARMACIST", "1234", "1234"); check(false, "add while cut"); } catch (ValidationException e) { /* expected */ }
+            try { app.setStaffActive(admin, "S201", false); check(false, "deactivate while cut"); } catch (ValidationException e) { /* expected */ }
+            try { app.resetPin(admin, "S201", "4321", "4321"); check(false, "reset while cut"); } catch (ValidationException e) { /* expected */ }
+            check(java.util.Arrays.equals(before, bytes(dir29, "users.txt")) && app.getStaffList()[1].isActive() && app.getStaffList()[1].verifyPin("1234"), "nothing changed");
+            System.out.println("  --> [PASS] A cut users.txt is backed up and every staff save is refused.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 29 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            rmTree(dir29);
+        }
+
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");
@@ -1585,6 +1875,9 @@ public class SystemVerificationTest {
     }
 
     private static int checkFailures = 0;
+
+    private static final Pharmacist PH = new Pharmacist("S101", "T", "1234");
+    private static final PharmacyManager MG = new PharmacyManager("M101", "T", "1234");
 
     private static String row(String slip, String date, String reason, String cond, String expiry, String wastage,
                               int needles, int pens, String attached, String counselled, String action, String aiUsed) {
@@ -1604,6 +1897,55 @@ public class SystemVerificationTest {
         SafetyChecks c = new SafetyChecks();
         c.needlesRemoved = c.needlesInSharps = c.penBodiesBagged = c.wholePenInSharps = c.visualInspection = true;
         return c;
+    }
+
+    private static final String DENIED = "Your role is not allowed to do this.";
+    private static final String[] ACTS = {"complete", "cancel", "void", "seal", "pickup", "report", "export-text", "export-file",
+            "consolidation", "search", "staff-list", "staff-add", "staff-off", "staff-pin", "detail", "history", "manifest", "preview", "counselling"};
+
+    /** Runs restricted action i as the given staff member; returns "ok" or the refusal message. */
+    private static String outcome(PenReturnApp app, Staff who, int i, java.time.LocalDate now) {
+        try {
+            switch (i) {
+                case 0: app.completeVisit(new PendingReturn("en", 2), who, now, allTicks(), false, false, false, "", null); break;
+                case 1: app.cancelVisit(who, "0001", now); break;
+                case 2: app.voidReturn("B101-RET-0001", who, "cause", now); break;
+                case 3: app.sealContainer(who, "SC-B101-01", now.toString()); break;
+                case 4: app.recordPickup(new String[]{"SC-B101-01"}, null, "Co", who, now); break;
+                case 5: app.monthlyReport(who, "", now); break;
+                case 6: app.exportText(who, "", now); break;
+                case 7: app.exportMonth(who, "", now, true); break;
+                case 8: app.consolidationReport(who, "", new String[0], now); break;
+                case 9: app.searchReturns(who, null, null, null, null, 0); break;
+                case 10: app.staffRows(who); break;
+                case 11: app.addStaff(who, "Zed Zed", "PHARMACIST", "1234", "1234"); break;
+                case 12: app.setStaffActive(who, "S101", false); break;
+                case 13: app.resetPin(who, "S101", "1234", "1234"); break;
+                case 14: app.returnDetail(who, "B101-RET-0001"); break;
+                case 15: app.pickupHistory(who); break;
+                case 16: app.manifestText(who, "B101-MAN-0001"); break;
+                case 17: app.previewVisit(who, new PendingReturn("en", 2), now); break;
+                default: app.counsellingQuestions(who, "OTHER", "PARTIAL", "UNEXPIRED", "");
+            }
+            return "ok";
+        } catch (Exception e) {
+            return String.valueOf(e.getMessage());
+        }
+    }
+
+    /** Names, sizes and content hashes of everything under a folder, to compare before and after. */
+    private static String dirSnapshot(File f) throws java.io.IOException {
+        StringBuilder sb = new StringBuilder();
+        File[] kids = f.listFiles();
+        if (kids == null) return sb.toString();
+        java.util.Arrays.sort(kids);
+        for (int i = 0; i < kids.length; i++) {
+            sb.append(kids[i].getName()).append(':');
+            if (kids[i].isDirectory()) sb.append('{').append(dirSnapshot(kids[i])).append('}');
+            else sb.append(java.util.Arrays.hashCode(java.nio.file.Files.readAllBytes(kids[i].toPath())));
+            sb.append(';');
+        }
+        return sb.toString();
     }
 
     /** The file's bytes, or none when it does not exist. */

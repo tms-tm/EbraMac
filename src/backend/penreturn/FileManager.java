@@ -232,6 +232,11 @@ public class FileManager {
     // LOADERS (WITH BACKWARD COMPATIBILITY & MALFORMED LINE TOLERANCE)
     // =========================================================================
 
+    private boolean usersTruncated;
+
+    /** True when users.txt held more than MAX_USERS accounts: the file was cut short and must not be saved over. */
+    public boolean isUsersTruncated() { return usersTruncated; }
+
     public Staff[] loadUsers(int[] outCount) {
         Staff[] arr = new Staff[10];
         int count = 0;
@@ -251,8 +256,7 @@ public class FileManager {
                 if (line.isEmpty() || line.startsWith("#")) continue;
                 String[] parts = splitPipe(line);
                 if (parts.length < 4) {
-                    addWarning(String.format("users.txt line %d malformed (expected 4 fields, got %d): %s",
-                            lineNum, parts.length, line));
+                    addWarning(String.format("users.txt line %d malformed (expected 4 or 5 fields, got %d).", lineNum, parts.length));
                     bad++;
                     continue;
                 }
@@ -260,20 +264,31 @@ public class FileManager {
                 String name = parts[1].trim();
                 String role = parts[2].trim().toUpperCase();
                 String pin = parts[3].trim();
+                String status = "ACTIVE";
+                if (parts.length >= 5) {
+                    status = parts[4].trim().toUpperCase();
+                    if (!status.equals("ACTIVE") && !status.equals("INACTIVE")) {
+                        addWarning(String.format("users.txt line %d has an unknown status and was skipped.", lineNum));
+                        bad++;
+                        continue;
+                    }
+                }
 
                 Staff s;
                 if (role.equals("PHARMACIST")) {
-                    s = new Pharmacist(id, name, pin);
+                    s = new Pharmacist(id, name, pin, status);
                 } else if (role.equals("MANAGER") || role.equals("PHARMACYMANAGER")) {
-                    s = new PharmacyManager(id, name, pin);
+                    s = new PharmacyManager(id, name, pin, status);
                 } else if (role.equals("ADMIN") || role.equals("ADMINISTRATOR")) {
-                    s = new Administrator(id, name, pin);
+                    s = new Administrator(id, name, pin, status);
                 } else {
-                    s = new Pharmacist(id, name, pin);
+                    s = new Pharmacist(id, name, pin, status);
                 }
 
                 if (count == MAX_USERS) {
                     addWarning("users.txt has more than " + MAX_USERS + " users; the rest are ignored.");
+                    usersTruncated = true;
+                    bad++;
                     break;
                 }
                 if (count == arr.length) {
@@ -609,6 +624,17 @@ public class FileManager {
         return sb.toString();
     }
 
+
+    private static String usersText(Staff[] arr, int count) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < count; i++) if (arr[i] != null) sb.append(arr[i].toPipeString()).append(System.lineSeparator());
+        return sb.toString();
+    }
+
+    /** Saves users.txt (id|name|role|pin|status); throws IOException when it fails, leaving the file as it was. */
+    public void saveUsers(Staff[] arr, int count) throws IOException {
+        writeFiles(new String[]{"users.txt"}, new String[]{usersText(arr, count)});
+    }
     /** Every save below throws IOException when it fails; the files are then as they were. */
     public void saveContainers(CollectionContainer[] arr, int count) throws IOException {
         writeFiles(new String[]{"containers.txt"}, new String[]{containersText(arr, count)});
