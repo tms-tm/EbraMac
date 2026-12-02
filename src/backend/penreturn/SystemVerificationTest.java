@@ -29,22 +29,22 @@ public class SystemVerificationTest {
             // Test wastage rule 1: EMPTY -> UNAVOIDABLE
             ReturnRecord r1 = new ReturnRecord("B101-RET-9001", "2026-11-20", "S101",
                     "EXPIRED", "EMPTY", "EXPIRED", 2, 2, false, "SC-01", "PC-01", true, "RECYCLED", false);
-            assert r1.getWastageCategory().equals("UNAVOIDABLE") : "Expected UNAVOIDABLE for EMPTY";
+            check(r1.getWastageCategory().equals("UNAVOIDABLE"), "Expected UNAVOIDABLE for EMPTY");
 
             // Test wastage rule 2: PARTIAL + UNEXPIRED -> PREVENTABLE
             ReturnRecord r2 = new ReturnRecord("B101-RET-9002", "2026-11-20", "S101",
                     "DOSE_CHANGE", "PARTIAL", "UNEXPIRED", 1, 1, false, "SC-01", "PC-01", true, "RECYCLED", false);
-            assert r2.getWastageCategory().equals("PREVENTABLE") : "Expected PREVENTABLE for PARTIAL/UNEXPIRED";
+            check(r2.getWastageCategory().equals("PREVENTABLE"), "Expected PREVENTABLE for PARTIAL/UNEXPIRED");
 
             // Test wastage rule 3: UNOPENED + EXPIRED -> EXPIRED_UNUSED
             ReturnRecord r3 = new ReturnRecord("B101-RET-9003", "2026-11-20", "S101",
                     "EXPIRED", "UNOPENED", "EXPIRED", 5, 5, false, "SC-01", "PC-01", false, "RECYCLED", false);
-            assert r3.getWastageCategory().equals("EXPIRED_UNUSED") : "Expected EXPIRED_UNUSED";
+            check(r3.getWastageCategory().equals("EXPIRED_UNUSED"), "Expected EXPIRED_UNUSED");
 
             // Test wastage rule 4: PARTIAL + UNKNOWN -> PREVENTABLE (REVIEW)
             ReturnRecord r4 = new ReturnRecord("B101-RET-9004", "2026-11-20", "S101",
                     "OTHER", "PARTIAL", "UNKNOWN", 0, 1, false, "SC-01", "PC-01", true, "RECYCLED", false);
-            assert r4.getWastageCategory().contains("REVIEW") : "Expected PREVENTABLE (REVIEW) for UNKNOWN expiry";
+            check(r4.getWastageCategory().contains("REVIEW"), "Expected PREVENTABLE (REVIEW) for UNKNOWN expiry");
 
             System.out.println("  --> [PASS] All 4 Wastage Derivation Rules validated successfully.");
             passed++;
@@ -69,9 +69,9 @@ public class SystemVerificationTest {
             IncidentRecord inc = new IncidentRecord("INC-TEST-01", "2026-11-20", "SLIP-TEST-01",
                     "NEEDLE_ATTACHED", "S101", maskedNote);
 
-            assert sharps.getCurrentCount() == (initialCount + 3) : "Sharps container count mismatch";
-            assert !inc.getNote().contains("123456789012") : "12-digit number was not masked!";
-            assert inc.getNote().contains("[ID_MASKED]") : "Masking token missing!";
+            check(sharps.getCurrentCount() == (initialCount + 3), "Sharps container count mismatch");
+            check(!inc.getNote().contains("123456789012"), "12-digit number was not masked!");
+            check(inc.getNote().contains("[ID_MASKED]"), "Masking token missing!");
 
             System.out.println("  --> [PASS] Attached needle routed to Sharps container. Incident logged with ID masking: " + inc.getNote());
             passed++;
@@ -93,7 +93,7 @@ public class SystemVerificationTest {
                 System.out.println("  --> Caught expected ContainerFullException: " + cfe.getMessage());
             }
 
-            assert caught : "ContainerFullException was NOT thrown when exceeding capacity!";
+            check(caught, "ContainerFullException was NOT thrown when exceeding capacity!");
             System.out.println("  --> [PASS] Container capacity limit correctly rejected overflow.");
             passed++;
         } catch (Throwable t) {
@@ -104,7 +104,8 @@ public class SystemVerificationTest {
         // SCENARIO 4: PERSISTENCE & MALFORMED LINE TOLERANCE
         System.out.println("\n[TEST SCENARIO 4] Malformed Data Line Reload Tolerance...");
         try {
-            File tempTestFile = new File("test_malformed_consolidation.txt");
+            File dir4 = java.nio.file.Files.createTempDirectory("penreturn-import").toFile();
+            File tempTestFile = new File(dir4, "test_malformed_consolidation.txt");
             try (PrintWriter pw = new PrintWriter(new FileWriter(tempTestFile))) {
                 pw.println("B999|2026-11|3");
                 pw.println("B999-RET-01|2026-11-01|S101|EXPIRED|EMPTY|EXPIRED|1|1|N|SC-01|PC-01|Y|RECYCLED|N");
@@ -112,15 +113,15 @@ public class SystemVerificationTest {
                 pw.println("B999-RET-02|2026-11-02|S101|DOSE_CHANGE|PARTIAL|UNEXPIRED|2|2|N|SC-01|PC-01|N|RECYCLED|N");
             }
 
-            FileManager fm = new FileManager();
+            FileManager fm = new FileManager(dir4.getAbsolutePath());
             int[] validCount = new int[1];
             ReturnRecord[] imported = fm.importConsolidation(tempTestFile.getAbsolutePath(), validCount);
 
-            assert validCount[0] == 2 : "Expected 2 valid records, got " + validCount[0];
-            assert imported[0].getSlipId().equals("B999-RET-01") : "First record mismatch";
-            assert imported[1].getSlipId().equals("B999-RET-02") : "Second record mismatch";
+            check(validCount[0] == 2, "Expected 2 valid records, got " + validCount[0]);
+            check(imported[0].getSlipId().equals("B999-RET-01"), "First record mismatch");
+            check(imported[1].getSlipId().equals("B999-RET-02"), "Second record mismatch");
 
-            tempTestFile.delete();
+            rmTree(dir4);
             System.out.println("  --> [PASS] Malformed row safely skipped and reported without crash. Valid rows loaded: " + validCount[0]);
             passed++;
         } catch (Throwable t) {
@@ -139,11 +140,11 @@ public class SystemVerificationTest {
                 caught = true;
                 System.out.println("  --> Caught expected AIServiceException: " + ase.getMessage());
                 String[] fallback = AIHelper.getHardcodedChecklist();
-                assert fallback.length == 5 : "Fallback checklist must have 5 steps";
+                check(fallback.length == 5, "Fallback checklist must have 5 steps");
                 System.out.println("  --> 5-step fallback checklist successfully engaged (Step 1: " + fallback[0] + ")");
             }
 
-            assert caught : "AIServiceException was not thrown for missing API key!";
+            check(caught, "AIServiceException was not thrown for missing API key!");
             System.out.println("  --> [PASS] AI failure cleanly caught and fallback checklist provided.");
             passed++;
         } catch (Throwable t) {
@@ -489,14 +490,228 @@ public class SystemVerificationTest {
             if (dir11 != null) { File[] fs = dir11.listFiles(); if (fs != null) for (File f : fs) f.delete(); dir11.delete(); }
         }
 
+        // SCENARIO 12: FIXED LIMITS ON EVERY ARRAY STORE
+        System.out.println("\n[TEST SCENARIO 12] Array limits: full stores refuse, nothing is lost...");
+        File dir12 = null;
+        try {
+            dir12 = java.nio.file.Files.createTempDirectory("penreturn-full").toFile();
+            PenReturnApp app = new PenReturnApp(new FileManager(dir12.getAbsolutePath()));
+            for (int i = app.getReturnCount(); i < PenReturnApp.MAX_RETURNS; i++) app.addReturn(sampleReturn("B101-RET-" + (10000 + i)));
+            for (int i = app.getPickupCount(); i < PenReturnApp.MAX_PICKUPS; i++)
+                app.addPickup(new PickupRecord("B101-MAN-" + (10000 + i), "SC-B101-01", "SHARPS", "2026-11-20", "Co", "S101", 1));
+            for (int i = app.getIncidentCount(); i < PenReturnApp.MAX_INCIDENTS; i++)
+                app.addIncident(new IncidentRecord("B101-INC-" + (10000 + i), "2026-11-20", "B101-RET-0001", "NEEDLE_ATTACHED", "S101", "n"));
+            for (int i = app.getContainerCount(); i < PenReturnApp.MAX_CONTAINERS; i++)
+                app.addContainer(new SharpsContainer("SC-X-" + i, 10, 0, "ACTIVE"));
+            check(app.getReturnCount() == PenReturnApp.MAX_RETURNS && app.getContainerCount() == PenReturnApp.MAX_CONTAINERS, "stores filled to the maximum");
+            try { app.addReturn(sampleReturn("B101-RET-X")); check(false, "full returns must refuse"); }
+            catch (ContainerFullException e) { check(e.getMessage().contains("full"), "message must say full: " + e.getMessage()); }
+            try { app.addPickup(new PickupRecord("M", "C", "SHARPS", "d", "c", "s", 1)); check(false, "full pickups must refuse"); }
+            catch (ContainerFullException e) { check(e.getMessage().contains("full"), "pickups message"); }
+            try { app.addIncident(new IncidentRecord("I", "d", "s", "t", "s", "n")); check(false, "full incidents must refuse"); }
+            catch (ContainerFullException e) { check(e.getMessage().contains("full"), "incidents message"); }
+            try { app.createNewSharpsContainer(50); check(false, "full containers must refuse"); }
+            catch (ContainerFullException e) { check(e.getMessage().contains("full"), "containers message"); }
+            check(app.getReturnCount() == PenReturnApp.MAX_RETURNS && app.getPickupCount() == PenReturnApp.MAX_PICKUPS
+                    && app.getIncidentCount() == PenReturnApp.MAX_INCIDENTS && app.getContainerCount() == PenReturnApp.MAX_CONTAINERS,
+                    "a refused add changes no count");
+            // an intake on a full returns list is refused as a whole: container counts and incidents are put back
+            SharpsContainer sc = new SharpsContainer("SC-FREE", 100, 0, "ACTIVE");
+            PenBodyContainer pc = new PenBodyContainer("PC-FREE", 100, 0, "ACTIVE");
+            File[] before = dir12.listFiles();
+            try {
+                app.processReturnIntake("B101-RET-NEW", "2026-11-20", new Pharmacist("S101", "T", "1234"), "OTHER", "PARTIAL", "UNKNOWN",
+                        2, 1, false, "", true, false, sc, pc);
+                check(false, "intake on a full returns list must refuse");
+            } catch (ContainerFullException e) { /* expected */ }
+            check(sc.getCurrentCount() == 0 && pc.getCurrentCount() == 0, "a refused intake leaves container counts unchanged");
+            check(dir12.listFiles().length == before.length, "a refused intake writes no file");
+
+            // users.txt: more than the maximum keeps the first MAX_USERS and warns
+            File dirU = java.nio.file.Files.createTempDirectory("penreturn-users").toFile();
+            try (PrintWriter pw = new PrintWriter(new FileWriter(new File(dirU, "users.txt")))) {
+                for (int i = 0; i < FileManager.MAX_USERS + 10; i++) pw.println("S" + i + "|Name " + i + "|PHARMACIST|1234");
+            }
+            FileManager fmU = new FileManager(dirU.getAbsolutePath());
+            int[] nU = new int[1];
+            fmU.loadUsers(nU);
+            check(nU[0] == FileManager.MAX_USERS, "users limited to " + FileManager.MAX_USERS + ", got " + nU[0]);
+            rmTree(dirU);
+            System.out.println("  --> [PASS] Every store refuses past its fixed maximum and a refused add changes nothing.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 12 failed: " + t);
+            failed++;
+        } finally {
+            rmTree(dir12);
+        }
+
+        // SCENARIO 13: ID = highest number + 1
+        System.out.println("\n[TEST SCENARIO 13] IDs use the highest number + 1 (a gap is never refilled)...");
+        File dir13 = null;
+        try {
+            dir13 = java.nio.file.Files.createTempDirectory("penreturn-ids").toFile();
+            writeLines(new File(dir13, "returns.txt"), sampleReturn("B101-RET-0001").toPipeString(), sampleReturn("B101-RET-0004").toPipeString());
+            writeLines(new File(dir13, "pickups.txt"), new PickupRecord("B101-MAN-0001", "SC-B101-01", "SHARPS", "2026-11-20", "Co", "S101", 1).toPipeString(),
+                    new PickupRecord("B101-MAN-0003", "SC-B101-01", "SHARPS", "2026-11-20", "Co", "S101", 1).toPipeString());
+            writeLines(new File(dir13, "incidents.txt"), new IncidentRecord("B101-INC-0002", "2026-11-20", "B101-RET-0001", "NEEDLE_ATTACHED", "S101", "n").toPipeString());
+            writeLines(new File(dir13, "containers.txt"), "SC-B101-01|SHARPS|100|0|ACTIVE|-", "SC-B101-03|SHARPS|100|0|ACTIVE|-", "PC-B101-02|PENBODY|200|0|ACTIVE|-");
+            PenReturnApp app = new PenReturnApp(new FileManager(dir13.getAbsolutePath()));
+            check(app.getReturnCount() == 2 && app.generateSlipId().equals("B101-RET-0005"), "slip id after RET-0001 and RET-0004 is 0005, was " + app.generateSlipId());
+            check(app.generateManifestId().equals("B101-MAN-0004"), "manifest id is 0004, was " + app.generateManifestId());
+            check(app.generateIncidentId().equals("B101-INC-0003"), "incident id is 0003, was " + app.generateIncidentId());
+            check(app.createNewSharpsContainer(50).getContainerId().equals("SC-B101-04"), "sharps container id is 04");
+            check(app.createNewPenBodyContainer(50).getContainerId().equals("PC-B101-03"), "pen-body container id is 03");
+            System.out.println("  --> [PASS] Slip, manifest, incident and container ids all continue after the highest number.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 13 failed: " + t);
+            failed++;
+        } finally {
+            rmTree(dir13);
+        }
+
+        // SCENARIO 14: A FAILED SAVE LEAVES FILES AND MEMORY UNCHANGED
+        System.out.println("\n[TEST SCENARIO 14] Failed save: files and memory stay as they were...");
+        File dir14 = null;
+        try {
+            dir14 = java.nio.file.Files.createTempDirectory("penreturn-save").toFile();
+            PenReturnApp app = new PenReturnApp(new FileManager(dir14.getAbsolutePath()));
+            Pharmacist ph = new Pharmacist("S101", "T", "1234");
+            app.processReturnIntake("B101-RET-0001", "2026-11-20", ph, "OTHER", "PARTIAL", "UNKNOWN", 1, 1, false, "", true, false, null, null);
+            File ret = new File(dir14, "returns.txt");
+            // returns.txt becomes a folder that is not empty: moving a new file over it must fail
+            check(ret.delete() && ret.mkdir() && new File(ret, "keep.txt").createNewFile(), "set up unwritable returns.txt");
+            byte[] cont = java.nio.file.Files.readAllBytes(new File(dir14, "containers.txt").toPath());
+            byte[] inc = java.nio.file.Files.readAllBytes(new File(dir14, "incidents.txt").toPath());
+            int sharps = app.findContainer("SC-B101-01").getCurrentCount();
+            int rc = app.getReturnCount(), ic = app.getIncidentCount();
+
+            try {
+                app.processReturnIntake("B101-RET-0002", "2026-11-20", ph, "OTHER", "PARTIAL", "UNKNOWN", 2, 2, true, "needle on", true, false, null, null);
+                check(false, "the save must throw");
+            } catch (java.io.IOException e) { /* expected */ }
+            check(app.getReturnCount() == rc && app.getIncidentCount() == ic, "return and incident counts restored");
+            check(app.findContainer("SC-B101-01").getCurrentCount() == sharps, "container count restored");
+            check(java.util.Arrays.equals(cont, java.nio.file.Files.readAllBytes(new File(dir14, "containers.txt").toPath())), "containers.txt unchanged");
+            check(java.util.Arrays.equals(inc, java.nio.file.Files.readAllBytes(new File(dir14, "incidents.txt").toPath())), "incidents.txt unchanged");
+            check(ret.isDirectory() && new File(ret, "keep.txt").exists(), "returns.txt target untouched");
+            check(app.generateSlipId().equals("B101-RET-0002"), "the failed slip number is free again");
+
+            // a pickup that cannot be saved leaves the container as it was
+            int pc = app.getPickupCount();
+            String status = app.findContainer("SC-B101-01").getStatus();
+            try { app.dispatchContainerPickup("SC-B101-01", "Co", ph, "2026-11-21"); check(false, "pickup save must throw"); }
+            catch (java.io.IOException e) { /* expected */ }
+            check(app.getPickupCount() == pc && app.findContainer("SC-B101-01").getStatus().equals(status), "pickup and container status restored");
+
+            // a new container that cannot be saved is taken out again
+            int cc = app.getContainerCount();
+            File cf = new File(dir14, "containers.txt");
+            check(cf.delete() && cf.mkdir() && new File(cf, "keep.txt").createNewFile(), "set up unwritable containers.txt");
+            try { app.createNewSharpsContainer(50); check(false, "container save must throw"); }
+            catch (java.io.IOException e) { /* expected */ }
+            check(app.getContainerCount() == cc, "container list restored");
+
+            // the AI log is written the same way and throws too
+            File al = new File(dir14, "ai_log.txt");
+            check(al.mkdir() && new File(al, "keep.txt").createNewFile(), "set up unwritable ai_log.txt");
+            try { app.getFileManager().appendAiLog("t", "s", "a", "b"); check(false, "ai log save must throw"); }
+            catch (java.io.IOException e) { /* expected */ }
+            String[] left = dir14.list();
+            for (int i = 0; i < left.length; i++) check(!left[i].endsWith(".tmp"), "no temp file left: " + left[i]);
+            System.out.println("  --> [PASS] Failed saves throw, put memory back and leave every file untouched.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 14 failed: " + t);
+            failed++;
+        } finally {
+            rmTree(dir14);
+        }
+
+        // SCENARIO 15: A FILE WITH BAD LINES IS BACKED UP BEFORE IT CAN BE OVERWRITTEN
+        System.out.println("\n[TEST SCENARIO 15] Malformed data file is backed up before any rewrite...");
+        File dir15 = null;
+        try {
+            dir15 = java.nio.file.Files.createTempDirectory("penreturn-bad").toFile();
+            writeLines(new File(dir15, "containers.txt"), "SC-B101-01|SHARPS|100|0|ACTIVE|-", "this line is garbage");
+            byte[] original = java.nio.file.Files.readAllBytes(new File(dir15, "containers.txt").toPath());
+            FileManager fm = new FileManager(dir15.getAbsolutePath());
+            int[] n = new int[1];
+            CollectionContainer[] cs = fm.loadContainers(n);
+            check(n[0] == 1, "the good line still loads");
+            File[] bad = dir15.listFiles((d, name) -> name.startsWith("containers.txt.bad-"));
+            check(bad != null && bad.length == 1, "one backup named containers.txt.bad-<timestamp>");
+            fm.saveContainers(cs, n[0]);
+            check(java.util.Arrays.equals(original, java.nio.file.Files.readAllBytes(bad[0].toPath())), "the backup keeps the original bytes after the rewrite");
+            check(!new String(java.nio.file.Files.readAllBytes(new File(dir15, "containers.txt").toPath())).contains("garbage"), "the rewritten file has only good lines");
+            writeLines(new File(dir15, "returns.txt"), "short|line");
+            fm.loadReturns(n);
+            check(dir15.listFiles((d, name) -> name.startsWith("returns.txt.bad-")).length == 1, "returns.txt also backed up");
+            System.out.println("  --> [PASS] A file with unreadable lines is copied to name.bad-<timestamp> first.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 15 failed: " + t);
+            failed++;
+        } finally {
+            rmTree(dir15);
+        }
+
+        // SCENARIO 16: PIPES AND LINE BREAKS IN AI LOG FIELDS
+        System.out.println("\n[TEST SCENARIO 16] ai_log fields cannot break the pipe-delimited line...");
+        File dir16 = null;
+        try {
+            dir16 = java.nio.file.Files.createTempDirectory("penreturn-log").toFile();
+            FileManager fm = new FileManager(dir16.getAbsolutePath());
+            fm.appendAiLog("2026-11-20T10:00:00", "B101-RET-0001", "Note=a|b\nc", "Q1 x|y\r\nQ2");
+            fm.appendAiLog("2026-11-20T10:01:00", null, "plain", "reply");
+            java.util.Scanner sc = new java.util.Scanner(new File(dir16, "ai_log.txt"), "UTF-8");
+            int lines = 0;
+            while (sc.hasNextLine()) { check(FileManager.splitPipe(sc.nextLine()).length == 4, "every log line has exactly 4 fields"); lines++; }
+            sc.close();
+            check(lines == 2, "two log lines, got " + lines);
+            int[] n = new int[1];
+            FileManager.AiLogEntry[] e = fm.loadAiLogs(n);
+            check(n[0] == 2 && e[0].summary.equals("Note=a/b c") && e[0].reply.equals("Q1 x/y\nQ2"), "fields read back sanitised: " + e[0].summary + " / " + e[0].reply);
+            System.out.println("  --> [PASS] Pipes become '/', line breaks are replaced, every line keeps 4 fields.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 16 failed: " + t);
+            failed++;
+        } finally {
+            rmTree(dir16);
+        }
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");
+        if (failed > 0 || checkFailures > 0) System.exit(1);
     }
 
-    /** Fails the test even without -ea (unlike assert). */
+    private static int checkFailures = 0;
+
+    /** Counts the failure and throws, so the scenario fails; never depends on -ea. */
     private static void check(boolean ok, String what) {
-        if (!ok) throw new AssertionError(what);
+        if (!ok) {
+            checkFailures++;
+            throw new AssertionError(what);
+        }
+    }
+
+    private static ReturnRecord sampleReturn(String slipId) {
+        return new ReturnRecord(slipId, "2026-11-20", "S101", "OTHER", "PARTIAL", "UNKNOWN", 1, 1, false, "SC-01", "PC-01", true, "RECYCLED", false);
+    }
+
+    private static void writeLines(File f, String... lines) throws java.io.IOException {
+        try (PrintWriter pw = new PrintWriter(new FileWriter(f))) { for (int i = 0; i < lines.length; i++) pw.println(lines[i]); }
+    }
+
+    /** Deletes a temp folder and everything in it. */
+    private static void rmTree(File f) {
+        if (f == null) return;
+        File[] kids = f.listFiles();
+        if (kids != null) for (File k : kids) rmTree(k);
+        f.delete();
     }
 
     private static void expectInvalid(PendingReturn p, java.time.LocalDate today, String what) {

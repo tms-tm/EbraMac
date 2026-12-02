@@ -285,8 +285,12 @@ public class ConsoleUI {
                     // Append to audit log
                     String summary = "Reason=" + reason + ", Cond=" + condition + ", Exp=" + expiry + ", Note=" + maskedNote;
                     String formattedReply = questions[0] + "\n" + questions[1] + "\n" + questions[2];
-                    app.getFileManager().appendAiLog(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
-                            slipIdPreview, summary, formattedReply);
+                    try {
+                        app.getFileManager().appendAiLog(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
+                                slipIdPreview, summary, formattedReply);
+                    } catch (IOException ioe) {
+                        renderer.printWarning("The AI audit log could not be saved: " + ioe.getMessage());
+                    }
 
                 } catch (AIServiceException ase) {
                     renderer.printWarning("AI Service Notice: " + ase.getMessage());
@@ -363,9 +367,14 @@ public class ConsoleUI {
             return handleSharpsContainerFull(count);
         } else if (opt == 2) {
             int cap = reader.readInt("Enter capacity for new Sharps container (e.g. 50, 100): ", 20, 500);
-            SharpsContainer sc = app.createNewSharpsContainer(cap);
-            renderer.printSuccess("Created new active Sharps container: " + sc.getContainerId());
-            return sc;
+            try {
+                SharpsContainer sc = app.createNewSharpsContainer(cap);
+                renderer.printSuccess("Created new active Sharps container: " + sc.getContainerId());
+                return sc;
+            } catch (ContainerFullException | IOException e) {
+                renderer.printError("Could not create the container: " + e.getMessage());
+                return null;
+            }
         }
         return null;
     }
@@ -389,9 +398,14 @@ public class ConsoleUI {
             return handlePenBodyContainerFull(count);
         } else if (opt == 2) {
             int cap = reader.readInt("Enter capacity for new Pen-Body container (e.g. 100, 200): ", 20, 1000);
-            PenBodyContainer pbc = app.createNewPenBodyContainer(cap);
-            renderer.printSuccess("Created new active Pen-Body container: " + pbc.getContainerId());
-            return pbc;
+            try {
+                PenBodyContainer pbc = app.createNewPenBodyContainer(cap);
+                renderer.printSuccess("Created new active Pen-Body container: " + pbc.getContainerId());
+                return pbc;
+            } catch (ContainerFullException | IOException e) {
+                renderer.printError("Could not create the container: " + e.getMessage());
+                return null;
+            }
         }
         return null;
     }
@@ -449,9 +463,16 @@ public class ConsoleUI {
         boolean confirm = reader.readYesNo("Confirm sealing container " + id + " (Current fill: " + c.getCurrentCount() + "/" + c.getCapacity() + ")? (Y/N): ");
         if (confirm) {
             String today = LocalDate.now().toString();
+            String oldDate = c.getSealedDate(), oldStatus = c.getStatus();
             c.seal(today);
-            app.saveContainers();
-            renderer.printSuccess("Container " + id + " successfully SEALED on " + today + ". Ready for courier pickup.");
+            try {
+                app.saveContainers();
+                renderer.printSuccess("Container " + id + " successfully SEALED on " + today + ". Ready for courier pickup.");
+            } catch (IOException e) {
+                c.setStatus(oldStatus);
+                c.setSealedDate(oldDate);
+                renderer.printError("Could not save, so the container was not sealed: " + e.getMessage());
+            }
         }
         reader.readLine("\nPress Enter to continue...");
     }
@@ -531,12 +552,16 @@ public class ConsoleUI {
         if (opt == 1) {
             String type = reader.readChoice("Select Type [SHARPS / PENBODY]: ", new String[]{"SHARPS", "PENBODY"});
             int cap = reader.readInt("Enter Unit Capacity (20-1000): ", 20, 1000);
-            if ("SHARPS".equalsIgnoreCase(type)) {
-                SharpsContainer sc = app.createNewSharpsContainer(cap);
-                renderer.printSuccess("Deployed new container: " + sc.getContainerId());
-            } else {
-                PenBodyContainer pbc = app.createNewPenBodyContainer(cap);
-                renderer.printSuccess("Deployed new container: " + pbc.getContainerId());
+            try {
+                if ("SHARPS".equalsIgnoreCase(type)) {
+                    SharpsContainer sc = app.createNewSharpsContainer(cap);
+                    renderer.printSuccess("Deployed new container: " + sc.getContainerId());
+                } else {
+                    PenBodyContainer pbc = app.createNewPenBodyContainer(cap);
+                    renderer.printSuccess("Deployed new container: " + pbc.getContainerId());
+                }
+            } catch (ContainerFullException | IOException e) {
+                renderer.printError("Could not deploy the container: " + e.getMessage());
             }
         } else if (opt == 2) {
             sealContainerForPickup();
@@ -632,11 +657,17 @@ public class ConsoleUI {
             if (res.importedCount > 0) {
                 boolean merge = reader.readYesNo("Merge these " + res.importedCount + " imported records into local branch database? (Y/N): ");
                 if (merge) {
-                    for (int i = 0; i < res.importedCount; i++) {
-                        app.addReturn(res.importedRecords[i]);
+                    int before = app.getReturnCount();
+                    try {
+                        for (int i = 0; i < res.importedCount; i++) {
+                            app.addReturn(res.importedRecords[i]);
+                        }
+                        app.saveAll();
+                        renderer.printSuccess("Consolidation merge completed! Total return ledger count: " + app.getReturnCount());
+                    } catch (ContainerFullException | IOException e) {
+                        app.discardReturnsAfter(before);
+                        renderer.printError("Merge failed, nothing was changed: " + e.getMessage());
                     }
-                    app.saveAll();
-                    renderer.printSuccess("Consolidation merge completed! Total return ledger count: " + app.getReturnCount());
                 }
             }
             reader.readLine("Press Enter to continue...");

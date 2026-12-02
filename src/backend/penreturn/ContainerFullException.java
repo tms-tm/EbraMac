@@ -15,6 +15,14 @@ public class ContainerFullException extends Exception {
         this.currentCount = currentCount;
     }
 
+    /** A plain-array store (returns, pickups ...) that has reached its fixed maximum. */
+    public ContainerFullException(String store, int max) {
+        super("The " + store + " list is full (maximum " + max + ").");
+        this.containerId = store;
+        this.capacity = max;
+        this.currentCount = max;
+    }
+
     public String getContainerId() {
         return containerId;
     }

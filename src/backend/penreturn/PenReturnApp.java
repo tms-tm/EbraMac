@@ -14,6 +14,12 @@ import java.time.format.DateTimeFormatter;
  * All UI interaction occurs within ConsoleUI and its presentation helpers.
  */
 public class PenReturnApp {
+    // Fixed maximum for each plain-array store; adding past it throws ContainerFullException.
+    public static final int MAX_RETURNS = 10000;
+    public static final int MAX_PICKUPS = 2000;
+    public static final int MAX_INCIDENTS = 2000;
+    public static final int MAX_CONTAINERS = 500;
+
     private final FileManager fileManager;
     private final AIHelper aiHelper;
 
@@ -40,7 +46,12 @@ public class PenReturnApp {
     private final int maxStorageDays;
 
     public PenReturnApp() {
-        this.fileManager = new FileManager();
+        this(new FileManager());
+    }
+
+    /** For tests: uses the given file manager (and so its data folder). */
+    PenReturnApp(FileManager fileManager) {
+        this.fileManager = fileManager;
 
         this.branchId = fileManager.getConfig("BRANCH_ID", "B101");
         double parsedCost = 18.50;
@@ -83,9 +94,13 @@ public class PenReturnApp {
 
     private void ensureDefaultContainers() {
         if (containerCount == 0) {
-            addContainer(new SharpsContainer("SC-" + branchId + "-01", 100, 0, "ACTIVE", "-"));
-            addContainer(new PenBodyContainer("PC-" + branchId + "-01", 200, 0, "ACTIVE", "-", penBodyStream));
-            saveContainers();
+            try {
+                addContainer(new SharpsContainer("SC-" + branchId + "-01", 100, 0, "ACTIVE", "-"));
+                addContainer(new PenBodyContainer("PC-" + branchId + "-01", 200, 0, "ACTIVE", "-", penBodyStream));
+                saveContainers();
+            } catch (ContainerFullException | IOException e) {
+                fileManager.addWarning("Could not create the default containers: " + e.getMessage());
+            }
         }
     }
 
@@ -93,36 +108,40 @@ public class PenReturnApp {
     // ARRAY GROWTH HELPERS (MANUAL COPY LOOPS - NO COLLECTIONS)
     // =========================================================================
 
-    public void addReturn(ReturnRecord record) {
+    public void addReturn(ReturnRecord record) throws ContainerFullException {
+        if (returnCount >= MAX_RETURNS) throw new ContainerFullException("returns", MAX_RETURNS);
         if (returnCount == returns.length) {
-            ReturnRecord[] newArr = new ReturnRecord[returns.length * 2];
+            ReturnRecord[] newArr = new ReturnRecord[Math.min(returns.length * 2, MAX_RETURNS)];
             for (int i = 0; i < returns.length; i++) newArr[i] = returns[i];
             returns = newArr;
         }
         returns[returnCount++] = record;
     }
 
-    public void addContainer(CollectionContainer container) {
+    public void addContainer(CollectionContainer container) throws ContainerFullException {
+        if (containerCount >= MAX_CONTAINERS) throw new ContainerFullException("containers", MAX_CONTAINERS);
         if (containerCount == containers.length) {
-            CollectionContainer[] newArr = new CollectionContainer[containers.length * 2];
+            CollectionContainer[] newArr = new CollectionContainer[Math.min(containers.length * 2, MAX_CONTAINERS)];
             for (int i = 0; i < containers.length; i++) newArr[i] = containers[i];
             containers = newArr;
         }
         containers[containerCount++] = container;
     }
 
-    public void addPickup(PickupRecord record) {
+    public void addPickup(PickupRecord record) throws ContainerFullException {
+        if (pickupCount >= MAX_PICKUPS) throw new ContainerFullException("pickups", MAX_PICKUPS);
         if (pickupCount == pickups.length) {
-            PickupRecord[] newArr = new PickupRecord[pickups.length * 2];
+            PickupRecord[] newArr = new PickupRecord[Math.min(pickups.length * 2, MAX_PICKUPS)];
             for (int i = 0; i < pickups.length; i++) newArr[i] = pickups[i];
             pickups = newArr;
         }
         pickups[pickupCount++] = record;
     }
 
-    public void addIncident(IncidentRecord record) {
+    public void addIncident(IncidentRecord record) throws ContainerFullException {
+        if (incidentCount >= MAX_INCIDENTS) throw new ContainerFullException("incidents", MAX_INCIDENTS);
         if (incidentCount == incidents.length) {
-            IncidentRecord[] newArr = new IncidentRecord[incidents.length * 2];
+            IncidentRecord[] newArr = new IncidentRecord[Math.min(incidents.length * 2, MAX_INCIDENTS)];
             for (int i = 0; i < incidents.length; i++) newArr[i] = incidents[i];
             incidents = newArr;
         }
@@ -148,16 +167,38 @@ public class PenReturnApp {
     // ID GENERATORS
     // =========================================================================
 
+    /** The number at the end of an id such as "B101-RET-0007" when it starts with prefix, else 0. */
+    private static int suffixOf(String id, String prefix) {
+        if (id == null || !id.startsWith(prefix)) return 0;
+        try { return Integer.parseInt(id.substring(prefix.length())); } catch (NumberFormatException e) { return 0; }
+    }
+
+    // Next id = highest number in use + 1, so a deleted or reloaded record never lets an id be reused.
     public String generateSlipId() {
-        return String.format("%s-RET-%04d", branchId, returnCount + 1);
+        String prefix = branchId + "-RET-";
+        int max = 0;
+        for (int i = 0; i < returnCount; i++) max = Math.max(max, suffixOf(returns[i].getSlipId(), prefix));
+        return String.format("%s%04d", prefix, max + 1);
     }
 
     public String generateManifestId() {
-        return String.format("%s-MAN-%04d", branchId, pickupCount + 1);
+        String prefix = branchId + "-MAN-";
+        int max = 0;
+        for (int i = 0; i < pickupCount; i++) max = Math.max(max, suffixOf(pickups[i].getManifestId(), prefix));
+        return String.format("%s%04d", prefix, max + 1);
     }
 
     public String generateIncidentId() {
-        return String.format("%s-INC-%04d", branchId, incidentCount + 1);
+        String prefix = branchId + "-INC-";
+        int max = 0;
+        for (int i = 0; i < incidentCount; i++) max = Math.max(max, suffixOf(incidents[i].getIncidentId(), prefix));
+        return String.format("%s%04d", prefix, max + 1);
+    }
+
+    private int nextContainerNumber(String prefix) {
+        int max = 0;
+        for (int i = 0; i < containerCount; i++) max = Math.max(max, suffixOf(containers[i].getContainerId(), prefix));
+        return max + 1;
     }
 
     // =========================================================================
@@ -212,28 +253,29 @@ public class PenReturnApp {
         return null;
     }
 
-    public SharpsContainer createNewSharpsContainer(int capacity) {
-        int index = 1;
-        for (int i = 0; i < containerCount; i++) {
-            if (containers[i] instanceof SharpsContainer) index++;
-        }
-        String id = String.format("SC-%s-%02d", branchId, index);
-        SharpsContainer sc = new SharpsContainer(id, capacity, 0, "ACTIVE", "-");
-        addContainer(sc);
-        saveContainers();
+    public SharpsContainer createNewSharpsContainer(int capacity) throws ContainerFullException, IOException {
+        String prefix = "SC-" + branchId + "-";
+        SharpsContainer sc = new SharpsContainer(String.format("%s%02d", prefix, nextContainerNumber(prefix)), capacity, 0, "ACTIVE", "-");
+        addAndSave(sc);
         return sc;
     }
 
-    public PenBodyContainer createNewPenBodyContainer(int capacity) {
-        int index = 1;
-        for (int i = 0; i < containerCount; i++) {
-            if (containers[i] instanceof PenBodyContainer) index++;
-        }
-        String id = String.format("PC-%s-%02d", branchId, index);
-        PenBodyContainer pbc = new PenBodyContainer(id, capacity, 0, "ACTIVE", "-", penBodyStream);
-        addContainer(pbc);
-        saveContainers();
+    public PenBodyContainer createNewPenBodyContainer(int capacity) throws ContainerFullException, IOException {
+        String prefix = "PC-" + branchId + "-";
+        PenBodyContainer pbc = new PenBodyContainer(String.format("%s%02d", prefix, nextContainerNumber(prefix)), capacity, 0, "ACTIVE", "-", penBodyStream);
+        addAndSave(pbc);
         return pbc;
+    }
+
+    /** Adds and saves; if the save fails the container is taken out again. */
+    private void addAndSave(CollectionContainer c) throws ContainerFullException, IOException {
+        addContainer(c);
+        try {
+            saveContainers();
+        } catch (IOException e) {
+            containers[--containerCount] = null;
+            throw e;
+        }
     }
 
     // =========================================================================
@@ -245,7 +287,33 @@ public class PenReturnApp {
                                            int penCount, int needleCount, boolean needleAttached,
                                            String incidentNote, boolean counselled, boolean aiUsed,
                                            SharpsContainer targetSharps, PenBodyContainer targetPenBody)
-            throws ContainerFullException, SafetyGateException {
+            throws ContainerFullException, SafetyGateException, IOException {
+
+        // Remember the state so a refusal or a failed save leaves memory exactly as it was.
+        int[] counts = new int[containerCount];
+        for (int i = 0; i < containerCount; i++) counts[i] = containers[i].getCurrentCount();
+        int oldReturns = returnCount, oldIncidents = incidentCount;
+        int sharpsBefore = targetSharps != null ? targetSharps.currentCount : 0;
+        int penBefore = targetPenBody != null ? targetPenBody.currentCount : 0;
+        try {
+            return intake(slipId, date, staff, reason, condition, expiry, penCount, needleCount, needleAttached,
+                    incidentNote, counselled, aiUsed, targetSharps, targetPenBody);
+        } catch (ContainerFullException | SafetyGateException | IOException | RuntimeException e) {
+            for (int i = 0; i < counts.length; i++) containers[i].currentCount = counts[i];
+            if (targetSharps != null) targetSharps.currentCount = sharpsBefore;
+            if (targetPenBody != null) targetPenBody.currentCount = penBefore;
+            while (returnCount > oldReturns) returns[--returnCount] = null;
+            while (incidentCount > oldIncidents) incidents[--incidentCount] = null;
+            throw e;
+        }
+    }
+
+    private ReturnRecord intake(String slipId, String date, Staff staff,
+                                String reason, String condition, String expiry,
+                                int penCount, int needleCount, boolean needleAttached,
+                                String incidentNote, boolean counselled, boolean aiUsed,
+                                SharpsContainer targetSharps, PenBodyContainer targetPenBody)
+            throws ContainerFullException, SafetyGateException, IOException {
 
         String sharpsId = "N/A";
         String penBodyId = "N/A";
@@ -318,20 +386,35 @@ public class PenReturnApp {
         }
 
         String manifestId = generateManifestId();
+        String oldStatus = container.getStatus();
         container.markCollected();
-
-        PickupRecord pickup = new PickupRecord(manifestId, container.getContainerId(), container.getType(),
-                date, contractor, staff.getStaffId(), container.getCurrentCount());
-        addPickup(pickup);
-        saveContainers();
-        fileManager.savePickups(pickups, pickupCount);
-
-        ManifestReport report = new ManifestReport("REP-" + manifestId, date, branchId,
-                manifestId, container, contractor, staff.getStaffId());
-
-        String path = fileManager.getReportsDir() + manifestId + "_manifest.txt";
-        report.saveToFile(path);
-        return report;
+        try {
+            PickupRecord pickup = new PickupRecord(manifestId, container.getContainerId(), container.getType(),
+                    date, contractor, staff.getStaffId(), container.getCurrentCount());
+            addPickup(pickup);
+            try {
+                ManifestReport report = new ManifestReport("REP-" + manifestId, date, branchId,
+                        manifestId, container, contractor, staff.getStaffId());
+                String manifestPath = fileManager.getReportsDir() + manifestId + "_manifest.txt";
+                report.saveToFile(manifestPath);
+                try {
+                    saveAll();
+                } catch (IOException e) {
+                    java.nio.file.Files.deleteIfExists(new File(manifestPath).toPath()); // no manifest for an unrecorded pickup
+                    throw e;
+                }
+                return report;
+            } catch (IOException e) {
+                pickups[--pickupCount] = null;
+                throw e;
+            }
+        } catch (ContainerFullException e) {
+            container.setStatus(oldStatus);
+            throw new IOException(e.getMessage(), e);
+        } catch (IOException | RuntimeException e) {
+            container.setStatus(oldStatus);
+            throw e;
+        }
     }
 
     // =========================================================================
@@ -354,15 +437,18 @@ public class PenReturnApp {
     // SAVERS
     // =========================================================================
 
-    public void saveContainers() {
+    public void saveContainers() throws IOException {
         fileManager.saveContainers(containers, containerCount);
     }
 
-    public void saveAll() {
-        fileManager.saveContainers(containers, containerCount);
-        fileManager.saveReturns(returns, returnCount);
-        fileManager.saveIncidents(incidents, incidentCount);
-        fileManager.savePickups(pickups, pickupCount);
+    /** Takes back returns added after the first n (used when a merge could not be completed). */
+    public void discardReturnsAfter(int n) {
+        while (returnCount > n) returns[--returnCount] = null;
+    }
+
+    /** Saves all four data files together; throws if any write fails (the files are then unchanged). */
+    public void saveAll() throws IOException {
+        fileManager.saveAll(containers, containerCount, returns, returnCount, incidents, incidentCount, pickups, pickupCount);
     }
 
     // Getters for UI layer

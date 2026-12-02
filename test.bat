@@ -4,4 +4,4 @@ if not exist "bin\penreturn\SystemVerificationTest.class" (
     call build.bat
 )
 echo Running PenReturn System Verification Test Suite...
-java -ea -cp bin penreturn.SystemVerificationTest
+java -cp bin penreturn.SystemVerificationTest

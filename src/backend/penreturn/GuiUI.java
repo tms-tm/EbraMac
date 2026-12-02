@@ -551,9 +551,13 @@ public class GuiUI {
                 @Override protected String[] doInBackground() {
                     try {
                         String[] q = app.getAiHelper().generateCounsellingQuestions(r, c, x, masked);
-                        app.getFileManager().appendAiLog(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
-                                app.generateSlipId(), "Reason=" + r + ", Cond=" + c + ", Exp=" + x + ", Note=" + masked,
-                                q[0] + "\n" + q[1] + "\n" + q[2]);
+                        try {
+                            app.getFileManager().appendAiLog(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
+                                    app.generateSlipId(), "Reason=" + r + ", Cond=" + c + ", Exp=" + x + ", Note=" + masked,
+                                    q[0] + "\n" + q[1] + "\n" + q[2]);
+                        } catch (java.io.IOException ioe) {
+                            problem = "The AI audit log could not be saved: " + ioe.getMessage();
+                        }
                         return q;
                     } catch (AIServiceException ex) {
                         fromAi = false;
@@ -653,9 +657,12 @@ public class GuiUI {
         }
         if (JOptionPane.showConfirmDialog(frame, "No sharps container has room for " + units + " item(s).\nOpen a new sharps container (capacity 100)?",
                 "Sharps container full", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return null;
-        SharpsContainer s = app.createNewSharpsContainer(Math.max(100, units));
-        app.saveContainers();
-        return s;
+        try {
+            return app.createNewSharpsContainer(Math.max(100, units));
+        } catch (ContainerFullException | java.io.IOException e) {
+            fail("Could not open a new container: " + e.getMessage());
+            return null;
+        }
     }
 
     private PenBodyContainer pickPenBody(int units) {
@@ -669,9 +676,12 @@ public class GuiUI {
         }
         if (JOptionPane.showConfirmDialog(frame, "No pen-body container has room for " + units + " pen(s).\nOpen a new pen-body container (capacity 200)?",
                 "Pen-body container full", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return null;
-        PenBodyContainer p = app.createNewPenBodyContainer(Math.max(200, units));
-        app.saveContainers();
-        return p;
+        try {
+            return app.createNewPenBodyContainer(Math.max(200, units));
+        } catch (ContainerFullException | java.io.IOException e) {
+            fail("Could not open a new container: " + e.getMessage());
+            return null;
+        }
     }
 
     // =====================================================================
@@ -699,8 +709,16 @@ public class GuiUI {
                 seal.addActionListener(e -> {
                     if (JOptionPane.showConfirmDialog(frame, "Seal " + c.getContainerId() + " (" + c.getCurrentCount() + "/" + c.getCapacity()
                             + ")? It will stop taking new items.", "Seal container", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+                        String oldDate = c.getSealedDate(), oldStatus = c.getStatus();
                         c.seal(LocalDate.now().toString());
-                        app.saveContainers();
+                        try {
+                            app.saveContainers();
+                        } catch (java.io.IOException ex) {
+                            c.setStatus(oldStatus);
+                            c.setSealedDate(oldDate);
+                            fail("Could not save, so the container was not sealed: " + ex.getMessage());
+                            return;
+                        }
                         show("containers");
                     }
                 });
@@ -738,8 +756,13 @@ public class GuiUI {
         if (JOptionPane.showConfirmDialog(frame, p, "New container", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
                 != JOptionPane.OK_OPTION) return;
         int c = (Integer) cap.getValue();
-        String id = "S".equals(type.getValue()) ? app.createNewSharpsContainer(c).getContainerId() : app.createNewPenBodyContainer(c).getContainerId();
-        app.saveContainers();
+        String id;
+        try {
+            id = "S".equals(type.getValue()) ? app.createNewSharpsContainer(c).getContainerId() : app.createNewPenBodyContainer(c).getContainerId();
+        } catch (ContainerFullException | java.io.IOException ex) {
+            fail("Could not open a new container: " + ex.getMessage());
+            return;
+        }
         show("containers");
         toast("Opened " + id);
     }
@@ -931,8 +954,14 @@ public class GuiUI {
                 showText("Import check", sb.toString());
                 if (res.importedCount > 0 && JOptionPane.showConfirmDialog(frame, "Merge " + res.importedCount
                         + " records into this branch?", "Merge", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
-                    for (int i = 0; i < res.importedCount; i++) app.addReturn(res.importedRecords[i]);
-                    app.saveAll();
+                    int before = app.getReturnCount();
+                    try {
+                        for (int i = 0; i < res.importedCount; i++) app.addReturn(res.importedRecords[i]);
+                        app.saveAll();
+                    } catch (ContainerFullException | java.io.IOException ex) {
+                        app.discardReturnsAfter(before);
+                        throw ex;
+                    }
                     toast("Merged. This branch now has " + app.getReturnCount() + " returns.");
                 }
             } catch (Exception ex) { fail("Import failed: " + ex.getMessage()); }

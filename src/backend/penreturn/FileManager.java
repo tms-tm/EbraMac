@@ -3,13 +3,12 @@ package penreturn;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
-import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 /**
  * Persistence manager adhering strictly to pure Java standard libraries and plain arrays.
@@ -31,6 +30,9 @@ public class FileManager {
     // Operational warnings collected during loads (for UI presentation)
     private String[] loadWarnings = new String[32];
     private int warningCount = 0;
+    private static final int MAX_WARNINGS = 200;
+    /** Most users read from users.txt; later lines are ignored with a warning. */
+    public static final int MAX_USERS = 50;
 
     /** For tests: keeps every data file in the given folder and uses the default settings. */
     FileManager(String testDataDir) {
@@ -81,7 +83,7 @@ public class FileManager {
     // =========================================================================
 
     public synchronized void addWarning(String warning) {
-        if (warning == null) return;
+        if (warning == null || warningCount >= MAX_WARNINGS) return; // shortcut: later warnings are dropped, raise MAX_WARNINGS if needed
         if (warningCount == loadWarnings.length) {
             String[] next = new String[loadWarnings.length * 2];
             for (int i = 0; i < loadWarnings.length; i++) next[i] = loadWarnings[i];
@@ -196,16 +198,29 @@ public class FileManager {
         File bak = new File(dataDir + relativePath + ".bak");
         if (bak.exists()) return true; // Already backed up previously
 
-        try (BufferedReader reader = new BufferedReader(new FileReader(src));
-             PrintWriter writer = new PrintWriter(new FileWriter(bak))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                writer.println(line);
-            }
+        try {
+            writeBytesAtomic(bak.toPath(), Files.readAllBytes(src.toPath()));
             return true;
         } catch (IOException e) {
             addWarning("[BACKUP ERROR] Failed to create backup for " + relativePath + ": " + e.getMessage());
             return false;
+        }
+    }
+
+    /** Copies a data file that had unreadable lines to name.bad-<timestamp>, so a later save cannot destroy the evidence. */
+    private void backupBad(String name) {
+        String stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmssSSS"));
+        try {
+            byte[] now = Files.readAllBytes(new File(dataDir + name).toPath());
+            File[] old = new File(dataDir).listFiles();
+            for (int i = 0; old != null && i < old.length; i++) {
+                // Same bad file as an earlier start: one copy is enough.
+                if (old[i].getName().startsWith(name + ".bad-") && java.util.Arrays.equals(Files.readAllBytes(old[i].toPath()), now)) return;
+            }
+            Files.copy(new File(dataDir + name).toPath(), new File(dataDir + name + ".bad-" + stamp).toPath());
+            addWarning(name + " had lines that could not be read. A copy was kept as " + name + ".bad-" + stamp);
+        } catch (IOException e) {
+            addWarning("Could not back up " + name + " before loading: " + e.getMessage());
         }
     }
 
@@ -216,6 +231,7 @@ public class FileManager {
     public Staff[] loadUsers(int[] outCount) {
         Staff[] arr = new Staff[10];
         int count = 0;
+        int bad = 0;
         File f = new File(dataDir + "users.txt");
         if (!f.exists()) {
             outCount[0] = 0;
@@ -233,6 +249,7 @@ public class FileManager {
                 if (parts.length < 4) {
                     addWarning(String.format("users.txt line %d malformed (expected 4 fields, got %d): %s",
                             lineNum, parts.length, line));
+                    bad++;
                     continue;
                 }
                 String id = parts[0].trim();
@@ -251,6 +268,10 @@ public class FileManager {
                     s = new Pharmacist(id, name, pin);
                 }
 
+                if (count == MAX_USERS) {
+                    addWarning("users.txt has more than " + MAX_USERS + " users; the rest are ignored.");
+                    break;
+                }
                 if (count == arr.length) {
                     Staff[] next = new Staff[arr.length * 2];
                     for (int i = 0; i < arr.length; i++) next[i] = arr[i];
@@ -261,6 +282,7 @@ public class FileManager {
         } catch (IOException e) {
             addWarning("Failed to read users.txt: " + e.getMessage());
         }
+        if (bad > 0) backupBad("users.txt");
 
         outCount[0] = count;
         return arr;
@@ -275,6 +297,7 @@ public class FileManager {
     public CollectionContainer[] loadContainers(int[] outCount) {
         CollectionContainer[] arr = new CollectionContainer[10];
         int count = 0;
+        int bad = 0;
         File f = new File(dataDir + "containers.txt");
         if (!f.exists()) {
             outCount[0] = 0;
@@ -294,6 +317,7 @@ public class FileManager {
                 String[] parts = splitPipe(line);
                 if (parts.length < 5) {
                     addWarning(String.format("containers.txt line %d malformed: %s", lineNum, line));
+                    bad++;
                     continue;
                 }
                 try {
@@ -329,16 +353,18 @@ public class FileManager {
                     arr[count++] = c;
                 } catch (NumberFormatException nfe) {
                     addWarning(String.format("containers.txt line %d invalid numeric value: %s", lineNum, line));
+                    bad++;
                 }
             }
         } catch (IOException e) {
             addWarning("Failed to read containers.txt: " + e.getMessage());
         }
+        if (bad > 0) backupBad("containers.txt");
 
         // Migrate file if legacy format was loaded
         if (migrationNeeded && count > 0) {
             backupFile("containers.txt");
-            saveContainers(arr, count);
+            try { saveContainers(arr, count); } catch (IOException e) { addWarning("Could not migrate containers.txt: " + e.getMessage()); }
             addWarning("containers.txt migrated from legacy 5-field format to 6-field format with backup.");
         }
 
@@ -355,6 +381,7 @@ public class FileManager {
     public ReturnRecord[] loadReturns(int[] outCount) {
         ReturnRecord[] arr = new ReturnRecord[20];
         int count = 0;
+        int bad = 0;
         File f = new File(dataDir + "returns.txt");
         if (!f.exists()) {
             outCount[0] = 0;
@@ -374,6 +401,7 @@ public class FileManager {
                 if (parts.length < 14) {
                     addWarning(String.format("returns.txt line %d malformed (expected >= 14 fields, got %d): %s",
                             lineNum, parts.length, line));
+                    bad++;
                     continue;
                 }
 
@@ -430,16 +458,18 @@ public class FileManager {
                     arr[count++] = rec;
                 } catch (NumberFormatException nfe) {
                     addWarning(String.format("returns.txt line %d numeric parse error: %s", lineNum, line));
+                    bad++;
                 }
             }
         } catch (IOException e) {
             addWarning("Failed to read returns.txt: " + e.getMessage());
         }
+        if (bad > 0) backupBad("returns.txt");
 
         // Migrate file if legacy format was detected
         if (migrationNeeded && count > 0) {
             backupFile("returns.txt");
-            saveReturns(arr, count);
+            try { saveReturns(arr, count); } catch (IOException e) { addWarning("Could not migrate returns.txt: " + e.getMessage()); }
             addWarning("returns.txt migrated from legacy 14-field format to 15-field format with backup.");
         }
 
@@ -450,6 +480,7 @@ public class FileManager {
     public PickupRecord[] loadPickups(int[] outCount) {
         PickupRecord[] arr = new PickupRecord[10];
         int count = 0;
+        int bad = 0;
         File f = new File(dataDir + "pickups.txt");
         if (!f.exists()) {
             outCount[0] = 0;
@@ -466,6 +497,7 @@ public class FileManager {
                 String[] parts = splitPipe(line);
                 if (parts.length < 7) {
                     addWarning(String.format("pickups.txt line %d malformed: %s", lineNum, line));
+                    bad++;
                     continue;
                 }
                 try {
@@ -486,11 +518,13 @@ public class FileManager {
                     arr[count++] = rec;
                 } catch (NumberFormatException nfe) {
                     addWarning(String.format("pickups.txt line %d numeric parse error: %s", lineNum, line));
+                    bad++;
                 }
             }
         } catch (IOException e) {
             addWarning("Failed to read pickups.txt: " + e.getMessage());
         }
+        if (bad > 0) backupBad("pickups.txt");
 
         outCount[0] = count;
         return arr;
@@ -499,6 +533,7 @@ public class FileManager {
     public IncidentRecord[] loadIncidents(int[] outCount) {
         IncidentRecord[] arr = new IncidentRecord[10];
         int count = 0;
+        int bad = 0;
         File f = new File(dataDir + "incidents.txt");
         if (!f.exists()) {
             outCount[0] = 0;
@@ -515,6 +550,7 @@ public class FileManager {
                 String[] parts = splitPipe(line);
                 if (parts.length < 6) {
                     addWarning(String.format("incidents.txt line %d malformed: %s", lineNum, line));
+                    bad++;
                     continue;
                 }
                 String incidentId = parts[0].trim();
@@ -535,6 +571,7 @@ public class FileManager {
         } catch (IOException e) {
             addWarning("Failed to read incidents.txt: " + e.getMessage());
         }
+        if (bad > 0) backupBad("incidents.txt");
 
         outCount[0] = count;
         return arr;
@@ -544,62 +581,72 @@ public class FileManager {
     // SAVERS (IMMEDIATE ATOMIC PERSISTENCE)
     // =========================================================================
 
-    public void saveContainers(CollectionContainer[] arr, int count) {
-        try (PrintWriter pw = new PrintWriter(new FileWriter(dataDir + "containers.txt"))) {
-            for (int i = 0; i < count; i++) {
-                if (arr[i] != null) {
-                    pw.println(arr[i].toPipeString());
-                }
-            }
-        } catch (IOException e) {
-            addWarning("Failed to save containers.txt: " + e.getMessage());
+    private static String containersText(CollectionContainer[] arr, int count) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < count; i++) if (arr[i] != null) sb.append(arr[i].toPipeString()).append(System.lineSeparator());
+        return sb.toString();
+    }
+
+    private static String returnsText(ReturnRecord[] arr, int count) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < count; i++) if (arr[i] != null) sb.append(arr[i].toPipeString()).append(System.lineSeparator());
+        return sb.toString();
+    }
+
+    private static String pickupsText(PickupRecord[] arr, int count) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < count; i++) if (arr[i] != null) sb.append(arr[i].toPipeString()).append(System.lineSeparator());
+        return sb.toString();
+    }
+
+    private static String incidentsText(IncidentRecord[] arr, int count) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < count; i++) if (arr[i] != null) sb.append(arr[i].toPipeString()).append(System.lineSeparator());
+        return sb.toString();
+    }
+
+    /** Every save below throws IOException when it fails; the files are then as they were. */
+    public void saveContainers(CollectionContainer[] arr, int count) throws IOException {
+        writeFiles(new String[]{"containers.txt"}, new String[]{containersText(arr, count)});
+    }
+
+    public void saveReturns(ReturnRecord[] arr, int count) throws IOException {
+        writeFiles(new String[]{"returns.txt"}, new String[]{returnsText(arr, count)});
+    }
+
+    public void savePickups(PickupRecord[] arr, int count) throws IOException {
+        writeFiles(new String[]{"pickups.txt"}, new String[]{pickupsText(arr, count)});
+    }
+
+    public void saveIncidents(IncidentRecord[] arr, int count) throws IOException {
+        writeFiles(new String[]{"incidents.txt"}, new String[]{incidentsText(arr, count)});
+    }
+
+    /** All four data files together, best effort: a crash or a failed restore between moves can leave a mix of old and new files. */
+    public void saveAll(CollectionContainer[] cs, int cc, ReturnRecord[] rs, int rc,
+                        IncidentRecord[] is, int ic, PickupRecord[] ps, int pc) throws IOException {
+        writeFiles(new String[]{"containers.txt", "returns.txt", "incidents.txt", "pickups.txt"},
+                new String[]{containersText(cs, cc), returnsText(rs, rc), incidentsText(is, ic), pickupsText(ps, pc)});
+    }
+
+    /** One log line; a "|" or line break in a field would break the pipe-delimited format, so they are replaced. */
+    public void appendAiLog(String timestamp, String slipId, String inputSummary, String reply) throws IOException {
+        String line = logField(timestamp, " ") + "|" + logField(slipId, " ") + "|" + logField(inputSummary, " ") + "|" + logField(reply, ";;");
+        File f = new File(dataDir + "ai_log.txt");
+        String old = f.isFile() ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : "";
+        if (!old.isEmpty() && !old.endsWith("\n")) old += System.lineSeparator();
+        writeFiles(new String[]{"ai_log.txt"}, new String[]{old + line + System.lineSeparator()});
+    }
+
+    private static boolean endsWithNewline(Path p) throws IOException {
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(p.toFile(), "r")) {
+            r.seek(r.length() - 1);
+            return r.read() == 10;
         }
     }
 
-    public void saveReturns(ReturnRecord[] arr, int count) {
-        try (PrintWriter pw = new PrintWriter(new FileWriter(dataDir + "returns.txt"))) {
-            for (int i = 0; i < count; i++) {
-                if (arr[i] != null) {
-                    pw.println(arr[i].toPipeString());
-                }
-            }
-        } catch (IOException e) {
-            addWarning("Failed to save returns.txt: " + e.getMessage());
-        }
-    }
-
-    public void savePickups(PickupRecord[] arr, int count) {
-        try (PrintWriter pw = new PrintWriter(new FileWriter(dataDir + "pickups.txt"))) {
-            for (int i = 0; i < count; i++) {
-                if (arr[i] != null) {
-                    pw.println(arr[i].toPipeString());
-                }
-            }
-        } catch (IOException e) {
-            addWarning("Failed to save pickups.txt: " + e.getMessage());
-        }
-    }
-
-    public void saveIncidents(IncidentRecord[] arr, int count) {
-        try (PrintWriter pw = new PrintWriter(new FileWriter(dataDir + "incidents.txt"))) {
-            for (int i = 0; i < count; i++) {
-                if (arr[i] != null) {
-                    pw.println(arr[i].toPipeString());
-                }
-            }
-        } catch (IOException e) {
-            addWarning("Failed to save incidents.txt: " + e.getMessage());
-        }
-    }
-
-    public void appendAiLog(String timestamp, String slipId, String inputSummary, String reply) {
-        String cleanReply = reply != null ? reply.replace("\r", "").replace("\n", ";;") : "";
-        String cleanSummary = inputSummary != null ? inputSummary.replace("\r", "").replace("\n", " ") : "";
-        try (PrintWriter pw = new PrintWriter(new FileWriter(dataDir + "ai_log.txt", true))) {
-            pw.println(timestamp + "|" + slipId + "|" + cleanSummary + "|" + cleanReply);
-        } catch (IOException e) {
-            addWarning("Could not append to ai_log.txt: " + e.getMessage());
-        }
+    private static String logField(String s, String lineBreak) {
+        return s == null ? "" : s.replace("\r", "").replace("\n", lineBreak).replace('|', '/');
     }
 
     // =========================================================================
@@ -711,16 +758,15 @@ public class FileManager {
             }
         }
 
-        try (PrintWriter pw = new PrintWriter(new FileWriter(targetPath))) {
-            pw.println(branchId + "|" + targetMonth + "|" + matchingCount);
-            for (int i = 0; i < totalRecords; i++) {
-                ReturnRecord r = records[i];
-                if (r == null) continue;
-                if ("ALL".equalsIgnoreCase(targetMonth) || r.getDate().startsWith(targetMonth)) {
-                    pw.println(r.toPipeString());
-                }
+        StringBuilder sb = new StringBuilder(branchId + "|" + targetMonth + "|" + matchingCount + System.lineSeparator());
+        for (int i = 0; i < totalRecords; i++) {
+            ReturnRecord r = records[i];
+            if (r == null) continue;
+            if ("ALL".equalsIgnoreCase(targetMonth) || r.getDate().startsWith(targetMonth)) {
+                sb.append(r.toPipeString()).append(System.lineSeparator());
             }
         }
+        writeTextAtomic(targetPath, sb.toString());
     }
 
     public static class ConsolidationImportResult {
@@ -1138,38 +1184,86 @@ public class FileManager {
         }
     }
 
-    /** Writes the lines to a temp file then moves it over the target, so a crash never leaves half a file. */
+    /** pending.txt save: true when written, false (with a warning) when not. */
     private boolean writeAtomic(String name, String[] lines) {
-        File target = new File(dataDir + name);
-        File tmp = new File(dataDir + name + ".tmp");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines.length; i++) sb.append(lines[i]).append(System.lineSeparator());
         try {
-            try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(new FileOutputStream(tmp), "UTF-8"))) {
-                for (int i = 0; i < lines.length; i++) pw.println(lines[i]);
-                pw.flush();
-                if (pw.checkError()) throw new IOException("write error");
-            }
-            java.nio.file.Path t = tmp.toPath(), d = target.toPath();
-            // Windows can refuse the move while an antivirus scan or editor holds the target: retry briefly.
-            for (int attempt = 1; ; attempt++) {
-                try {
-                    try {
-                        java.nio.file.Files.move(t, d, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-                    } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-                        java.nio.file.Files.move(t, d, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    }
-                    return true;
-                } catch (IOException e) {
-                    if (attempt >= 4) throw e;
-                    try { Thread.sleep(150); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw e; }
-                }
-            }
+            writeFiles(new String[]{name}, new String[]{sb.toString()});
+            return true;
         } catch (IOException e) {
             addWarning("Failed to save " + name + ": " + e.getMessage());
             return false;
         }
     }
 
+    /**
+     * Writes every file to a temp file first, then moves them into place. If any step fails the
+     * files already moved are put back, the temp files are removed and the exception is thrown.
+     */
+    private void writeFiles(String[] names, String[] texts) throws IOException {
+        int n = names.length;
+        Path[] dst = new Path[n];
+        Path[] tmp = new Path[n];
+        byte[][] old = new byte[n][];
+        boolean[] moved = new boolean[n];
+        try {
+            for (int i = 0; i < n; i++) {
+                dst[i] = new File(dataDir + names[i]).toPath();
+                tmp[i] = new File(dataDir + names[i] + ".tmp").toPath();
+                Files.write(tmp[i], texts[i].getBytes(StandardCharsets.UTF_8));
+            }
+            for (int i = 0; i < n; i++) if (Files.isRegularFile(dst[i])) old[i] = Files.readAllBytes(dst[i]);
+            for (int i = 0; i < n; i++) { moveOver(tmp[i], dst[i]); moved[i] = true; }
+        } catch (IOException e) {
+            for (int i = 0; i < n; i++) {
+                try {
+                    if (moved[i]) {
+                        if (old[i] != null) writeBytesAtomic(dst[i], old[i]);
+                        else Files.deleteIfExists(dst[i]);
+                    }
+                } catch (IOException restoreFailed) {
+                    addWarning("Could not restore " + names[i] + " after a failed save: " + restoreFailed.getMessage());
+                }
+                try { if (tmp[i] != null) Files.deleteIfExists(tmp[i]); } catch (IOException ignored) { }
+            }
+            throw e;
+        }
+    }
+
+    /** Writes text to any path through a temp file (reports, exports). */
+    public static void writeTextAtomic(String path, String text) throws IOException {
+        writeBytesAtomic(new File(path).toPath(), text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void writeBytesAtomic(Path dst, byte[] data) throws IOException {
+        Path tmp = dst.resolveSibling(dst.getFileName() + ".tmp");
+        try {
+            Files.write(tmp, data);
+            moveOver(tmp, dst);
+        } catch (IOException e) {
+            try { Files.deleteIfExists(tmp); } catch (IOException ignored) { }
+            throw e;
+        }
+    }
+
+    /** Windows can refuse the move while an antivirus scan or editor holds the target: retry briefly. */
+    private static void moveOver(Path t, Path d) throws IOException {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                try {
+                    Files.move(t, d, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                    Files.move(t, d, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+                return;
+            } catch (IOException e) {
+                if (attempt >= 4) throw e;
+                try { Thread.sleep(150); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw e; }
+            }
+        }
+    }
 
     public String getDataDir() { return dataDir; }
     public String getReportsDir() { return reportsDir; }

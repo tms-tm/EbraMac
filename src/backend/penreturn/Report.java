@@ -1,8 +1,6 @@
 package penreturn;
 
-import java.io.FileWriter;
 import java.io.IOException;
-import java.io.PrintWriter;
 
 /**
  * Abstract base class for deterministic clinical and logistics reports.
@@ -33,10 +31,7 @@ public abstract class Report {
      * @throws IOException If file writing fails
      */
     public void saveToFile(String filePath) throws IOException {
-        String content = generate();
-        try (PrintWriter writer = new PrintWriter(new FileWriter(filePath))) {
-            writer.print(content);
-        }
+        FileManager.writeTextAtomic(filePath, generate());
     }
 
     public String getReportId() { return reportId; }
