@@ -101,12 +101,12 @@ public class PendingReturn {
             if (!oneOf(g.reason, REASONS)) throw new ValidationException("Choose a reason for every group.");
             if ("EMPTY".equals(g.condition)) {
                 g.expiryMonth = "NONE";
-                if ("EXPIRED".equals(g.reason)) throw new ValidationException("Empty pens cannot be returned as expired.");
+                if ("EXPIRED".equals(g.reason)) throw new ValidationException("expired_empty", "Empty pens cannot be returned as expired.", i);
             } else if (!"UNREADABLE".equals(g.expiryMonth)) {
                 String ym = parseMonth(g.expiryMonth);
                 if (ym == null) throw new ValidationException("Choose the expiry month and year, or say you cannot read it.");
                 if ("EXPIRED".equals(g.reason) && ym.compareTo(monthOf(today)) >= 0) {
-                    throw new ValidationException("Check the date or choose another reason.");
+                    throw new ValidationException("expiry_not_expired", "Check the date or choose another reason.", i);
                 }
             }
         }

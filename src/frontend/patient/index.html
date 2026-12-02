@@ -4,16 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PenReturn</title>
-<style>
-  body { margin: 0; padding: 32px 16px; font-family: system-ui, sans-serif; font-size: 28px; line-height: 1.5; color: #1a1a1a; background: #ffffff; }
-  main { max-width: 40rem; margin: 0 auto; }
-  h1 { font-size: 40px; margin: 0 0 16px; }
-</style>
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
-<main>
-  <h1>This screen is being rebuilt</h1>
-  <p>Please see the pharmacist to return your pens.</p>
-</main>
+<div id="live" class="sr" aria-live="polite"></div>
+<div id="app"></div>
+<nav id="bar" aria-label="Navigation" hidden></nav>
+<div id="modal" hidden></div>
+<noscript><p style="font-size:24px;padding:24px">Please see the pharmacist.</p></noscript>
+<script src="app.js"></script>
 </body>
 </html>

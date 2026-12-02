@@ -1,0 +1,467 @@
+'use strict';
+/* PenReturn patient page. Holds no business logic: the Java server validates everything.
+   Test hook: ?warn=5&reset=5&done=5 shortens the idle/success timers (seconds). */
+
+/* All strings, order [en, bm, zh, ta].
+   NOTE: bm, zh and ta are MACHINE DRAFTS. A fluent speaker must check each before the server lists the language. */
+const LANGS = ['en', 'bm', 'zh', 'ta'];
+const LANG_NAME = { en: 'English', bm: 'Bahasa Melayu', zh: '中文', ta: 'தமிழ்' };
+const HTML_LANG = { en: 'en', bm: 'ms', zh: 'zh-CN', ta: 'ta' };
+const TXT = {
+  lang_label: ['Language', 'Bahasa', '语言', 'மொழி'],
+  start_title: ['Return your pens', 'Pulangkan pen anda', '归还您的注射笔', 'உங்கள் பேனாக்களைத் திருப்பித் தாருங்கள்'],
+  start_btn: ['Return pens', 'Pulangkan pen', '归还注射笔', 'பேனாக்களைத் திருப்பித் தருக'],
+  mode_title: ['What are you returning?', 'Apa yang anda ingin pulangkan?', '您要归还什么？', 'எதைத் திருப்பித் தருகிறீர்கள்?'],
+  mode_pens: ['Pens, with or without needles', 'Pen, dengan atau tanpa jarum', '注射笔（带或不带针头）', 'பேனாக்கள் (ஊசியுடன் அல்லது இல்லாமல்)'],
+  mode_needles: ['I only have needles', 'Saya hanya ada jarum', '我只有针头', 'என்னிடம் ஊசிகள் மட்டுமே உள்ளன'],
+  set_n: ['Pens set {n}', 'Set pen {n}', '第 {n} 组注射笔', 'பேனா தொகுப்பு {n}'],
+  needle_q: ['Is a needle attached to the pen?', 'Adakah jarum dipasang pada pen?', '笔上装有针头吗？', 'பேனாவில் ஊசி பொருத்தப்பட்டுள்ளதா?'],
+  yes: ['Yes', 'Ya', '是', 'ஆம்'],
+  no: ['No', 'Tidak', '否', 'இல்லை'],
+  unsure: ['Not sure', 'Tidak pasti', '不确定', 'உறுதியாகத் தெரியவில்லை'],
+  count_q: ['How many pens like this?', 'Berapa banyak pen yang sama?', '这样的笔有几支？', 'இது போன்ற எத்தனை பேனாக்கள்?'],
+  count_hint: ['Count only pens that are the same as each other.', 'Kira pen yang serupa antara satu sama lain sahaja.', '请只数彼此相同的笔。', 'ஒன்றுபோல் இருக்கும் பேனாக்களை மட்டும் எண்ணுங்கள்.'],
+  next: ['Next', 'Seterusnya', '下一步', 'அடுத்து'],
+  more_pens: ['More pens', 'Tambah pen', '增加', 'கூட்டு'],
+  fewer_pens: ['Fewer pens', 'Kurangkan pen', '减少', 'குறை'],
+  more_needles: ['More needles', 'Tambah jarum', '增加', 'கூட்டு'],
+  fewer_needles: ['Fewer needles', 'Kurangkan jarum', '减少', 'குறை'],
+  state_q: ['What state are the pens in?', 'Bagaimana keadaan pen ini?', '这些笔处于什么状态？', 'பேனாக்கள் எந்த நிலையில் உள்ளன?'],
+  EMPTY: ['Empty', 'Kosong', '已用完', 'காலி'],
+  PARTIAL: ['Partly used', 'Separa digunakan', '部分使用', 'பகுதி பயன்படுத்தப்பட்டது'],
+  UNOPENED: ['Unopened', 'Belum dibuka', '未开封', 'திறக்கப்படாதது'],
+  year_q: ['What year is the expiry date?', 'Apakah tahun tarikh luput?', '有效期是哪一年？', 'காலாவதி ஆண்டு எது?'],
+  year_hint: ['Look for EXP or a date on the pen or the box.', 'Cari EXP atau tarikh pada pen atau kotak.', '请在笔或盒子上找 EXP 或日期。', 'பேனா அல்லது பெட்டியில் EXP அல்லது தேதியைப் பாருங்கள்.'],
+  cant_read: ["I can't read it", 'Saya tidak dapat membacanya', '我看不清', 'என்னால் படிக்க முடியவில்லை'],
+  month_q: ['Which month?', 'Bulan apa?', '哪个月？', 'எந்த மாதம்?'],
+  months: [
+    ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+    ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember'],
+    ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'],
+    ['ஜனவரி', 'பிப்ரவரி', 'மார்ச்', 'ஏப்ரல்', 'மே', 'ஜூன்', 'ஜூலை', 'ஆகஸ்ட்', 'செப்டம்பர்', 'அக்டோபர்', 'நவம்பர்', 'டிசம்பர்']
+  ],
+  reason_q: ['Why are you returning these pens?', 'Mengapa anda memulangkan pen ini?', '您为什么要归还这些笔？', 'ஏன் இந்தப் பேனாக்களைத் திருப்பித் தருகிறீர்கள்?'],
+  SIDE_EFFECTS: ['Side effects', 'Kesan sampingan', '副作用', 'பக்கவிளைவுகள்'],
+  DOSE_CHANGE: ['My dose changed', 'Dos saya berubah', '我的剂量改变了', 'என் மருந்தளவு மாறியது'],
+  EXPIRED: ['Expired', 'Telah tamat tempoh', '已过期', 'காலாவதியானது'],
+  NO_LONGER_NEEDED: ['I no longer need them', 'Saya tidak lagi memerlukannya', '我不再需要', 'இனி தேவையில்லை'],
+  OTHER: ['Another reason', 'Sebab lain', '其他原因', 'வேறு காரணம்'],
+  more_q: ['Do you have other pens that are different?', 'Adakah anda mempunyai pen lain yang berbeza?', '您还有其他不同的笔吗？', 'வேறுபட்ட மற்ற பேனாக்கள் உங்களிடம் உள்ளதா?'],
+  more_yes: ['Yes, add other pens', 'Ya, tambah pen lain', '是，再添加', 'ஆம், மேலும் சேர்க்க'],
+  more_no: ["No, that's all", 'Tidak, itu sahaja', '不，就这些', 'இல்லை, அவ்வளவுதான்'],
+  loose_q: ['How many loose needles do you have?', 'Berapa banyak jarum longgar yang anda ada?', '您有几根单独的针头？', 'தனியான ஊசிகள் எத்தனை உள்ளன?'],
+  loose_q_only: ['How many needles do you have?', 'Berapa banyak jarum yang anda ada?', '您有几根针头？', 'உங்களிடம் எத்தனை ஊசிகள் உள்ளன?'],
+  loose_hint: ['A rough count is fine. Put needles in a hard container.', 'Anggaran pun boleh. Simpan jarum dalam bekas keras.', '大概数一下即可。请把针头放在硬容器里。', 'தோராயமாகக் கூறினாலும் போதும். ஊசிகளைக் கடினமான பெட்டியில் வையுங்கள்.'],
+  summary_title: ['Check your answers', 'Semak jawapan anda', '请核对您的答案', 'உங்கள் பதில்களைச் சரிபார்க்கவும்'],
+  pens_n: ['Pens: {n}', 'Pen: {n}', '笔：{n} 支', 'பேனாக்கள்: {n}'],
+  lbl_needle: ['Needle attached', 'Jarum dipasang', '装有针头', 'ஊசி பொருத்தப்பட்டது'],
+  lbl_state: ['State', 'Keadaan', '状态', 'நிலை'],
+  lbl_expiry: ['Expiry', 'Tarikh luput', '有效期', 'காலாவதி'],
+  lbl_reason: ['Reason', 'Sebab', '原因', 'காரணம்'],
+  needles_row: ['Loose needles', 'Jarum longgar', '单独的针头', 'தனி ஊசிகள்'],
+  needles_only_row: ['Needles', 'Jarum', '针头', 'ஊசிகள்'],
+  expiry_unreadable: ['Cannot read it', 'Tidak dapat dibaca', '看不清', 'படிக்க முடியவில்லை'],
+  expiry_none: ['Not needed', 'Tidak diperlukan', '不需要', 'தேவையில்லை'],
+  change: ['Change', 'Ubah', '修改', 'மாற்று'],
+  submit: ['Submit', 'Hantar', '提交', 'சமர்ப்பி'],
+  sending: ['Sending…', 'Sedang dihantar…', '正在提交…', 'அனுப்பப்படுகிறது…'],
+  side_notice: [
+    'Please tell the pharmacist about the side effects. Do not stop or change your medicine on your own. Ask your prescriber.',
+    'Sila beritahu ahli farmasi tentang kesan sampingan itu. Jangan berhenti atau tukar ubat anda sendiri. Tanya preskriber anda.',
+    '请把副作用告诉药剂师。不要自行停药或更改药物。请咨询开药的医生。',
+    'பக்கவிளைவுகளைப் பற்றி மருந்தாளரிடம் சொல்லுங்கள். நீங்களாகவே மருந்தை நிறுத்தவோ மாற்றவோ வேண்டாம். உங்களுக்கு மருந்து எழுதிய மருத்துவரிடம் கேளுங்கள்.'
+  ],
+  guidance: [
+    'Keep needles in a hard container. Give everything to the pharmacist.',
+    'Simpan jarum dalam bekas keras. Serahkan semuanya kepada ahli farmasi.',
+    '请把针头放在硬容器里，并把所有东西交给药剂师。',
+    'ஊசிகளைக் கடினமான பெட்டியில் வையுங்கள். எல்லாவற்றையும் மருந்தாளரிடம் கொடுங்கள்.'
+  ],
+  done_title: ['Your visit number', 'Nombor lawatan anda', '您的就诊号码', 'உங்கள் வருகை எண்'],
+  done_give: ['Please give this number to the pharmacist', 'Sila berikan nombor ini kepada ahli farmasi', '请把这个号码交给药剂师', 'இந்த எண்ணை மருந்தாளரிடம் கொடுங்கள்'],
+  done_btn: ['Done', 'Selesai', '完成', 'முடிந்தது'],
+  remove: ['Remove', 'Buang', '删除', 'நீக்கு'],
+  remove_title: ['Remove these pens?', 'Buang pen ini?', '删除这些笔？', 'இந்தப் பேனாக்களை நீக்கவா?'],
+  remove_text: ['This set of pens will be taken out of your return.', 'Set pen ini akan dikeluarkan daripada pemulangan anda.', '这一组笔将从您的归还中移除。', 'இந்தப் பேனா தொகுப்பு உங்கள் திருப்பித் தரலிலிருந்து நீக்கப்படும்.'],
+  remove_yes: ['Yes, remove', 'Ya, buang', '是，删除', 'ஆம், நீக்கு'],
+  remove_no: ['No, keep them', 'Tidak, simpan', '否，保留', 'இல்லை, வைத்திரு'],
+  back: ['Back', 'Kembali', '返回', 'பின்'],
+  home: ['Start over', 'Mula semula', '重新开始', 'மீண்டும் தொடங்கு'],
+  confirm_title: ['Start over?', 'Mula semula?', '重新开始？', 'மீண்டும் தொடங்கவா?'],
+  confirm_text: ['Your answers will be removed.', 'Jawapan anda akan dipadam.', '您的答案将被清除。', 'உங்கள் பதில்கள் அழிக்கப்படும்.'],
+  confirm_yes: ['Yes, start over', 'Ya, mula semula', '是，重新开始', 'ஆம், மீண்டும் தொடங்கு'],
+  confirm_no: ['No, go back', 'Tidak, kembali', '否，返回', 'இல்லை, திரும்பு'],
+  idle_title: ['Are you still there?', 'Adakah anda masih di situ?', '您还在吗？', 'நீங்கள் இன்னும் இருக்கிறீர்களா?'],
+  idle_text: ['This screen will go back to the start soon.', 'Skrin ini akan kembali ke permulaan tidak lama lagi.', '本屏幕即将返回开始页面。', 'இந்தத் திரை விரைவில் தொடக்கத்திற்குத் திரும்பும்.'],
+  idle_cont: ['Continue', 'Teruskan', '继续', 'தொடர்க'],
+  err_see: ['Please see the pharmacist.', 'Sila berjumpa ahli farmasi.', '请找药剂师。', 'தயவுசெய்து மருந்தாளரைப் பாருங்கள்.'],
+  err_expiry: ['Check the date or choose another reason.', 'Semak tarikh atau pilih sebab lain.', '请检查日期，或选择其他原因。', 'தேதியைச் சரிபாருங்கள் அல்லது வேறு காரணத்தைத் தேர்ந்தெடுங்கள்.'],
+  err_empty: ['Empty pens cannot be expired. Please choose another reason.', 'Pen kosong tidak boleh dipilih sebagai tamat tempoh. Sila pilih sebab lain.', '已用完的笔不能选“已过期”。请选择其他原因。', 'காலி பேனாக்களுக்கு "காலாவதியானது" என்பதைத் தேர்ந்தெடுக்க முடியாது. வேறு காரணத்தைத் தேர்ந்தெடுங்கள்.'],
+  err_generic: [
+    'Something is not right. Please check your answers or see the pharmacist.',
+    'Ada yang tidak kena. Sila semak jawapan anda atau berjumpa ahli farmasi.',
+    '出了点问题。请检查您的答案，或找药剂师。',
+    'ஏதோ சரியில்லை. உங்கள் பதில்களைச் சரிபாருங்கள் அல்லது மருந்தாளரைப் பாருங்கள்.'
+  ]
+};
+
+const QS = new URLSearchParams(location.search);
+const secs = (k, d) => (+QS.get(k) > 0 ? +QS.get(k) : d) * 1000;
+const WARN_MS = secs('warn', 60), RESET_MS = secs('reset', 30), DONE_MS = secs('done', 60);
+const MAX_GROUPS = 5;
+
+let allowed = ['en'];
+let S, nav;
+let sid = 0; // bumped on every reset so late network replies are ignored
+let warnTimer, resetTimer, doneTimer, idleWarned = false;
+
+function fresh(lang) {
+  sid++;
+  S = { lang: lang || 'en', groups: [], draft: {}, draftGi: null, needleOnly: false, looseNeedles: null, loose: 0,
+        year: null, toSummary: false, sending: false, err: '', visitNo: '' };
+  nav = [{ n: 'start' }];
+}
+
+const li = () => Math.max(0, LANGS.indexOf(S.lang));
+function t(key, vars) {
+  let s = TXT[key][li()];
+  for (const k in vars || {}) s = s.replace('{' + k + '}', vars[k]);
+  return s;
+}
+
+/* ---------- tiny DOM helper ---------- */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const k in attrs || {}) {
+    const v = attrs[k];
+    if (v === false || v == null) continue;
+    if (k === 'onclick') el.addEventListener('click', v);
+    else if (k === 'class') el.className = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return el;
+}
+function tick() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+  for (const [k, v] of [['viewBox', '0 0 24 24'], ['width', '28'], ['height', '28'], ['class', 'tick'], ['aria-hidden', 'true']]) s.setAttribute(k, v);
+  for (const [k, v] of [['d', 'M4 12.5l5.5 5.5L20 6.5'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '3.5'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round']]) p.setAttribute(k, v);
+  s.append(p);
+  return s;
+}
+const choice = (label, selected, onclick) =>
+  h('button', { type: 'button', class: 'btn choice', 'aria-pressed': selected ? 'true' : 'false', onclick }, tick(), h('span', null, label));
+
+/* ---------- navigation ---------- */
+function go(n, gi, extra) {
+  if (n === 'summary') { const i = nav.findIndex(e => e.n === 'summary'); if (i >= 0) nav.length = i; S.toSummary = false; }
+  nav.push(Object.assign({ n, gi: gi == null ? S.draftGi : gi }, extra));
+  show();
+}
+function back() {
+  if (nav.length > 1) nav.pop();
+  show();
+}
+function loadDraft(gi) {
+  if (gi == null || S.draftGi === gi) return;
+  S.draft = gi < S.groups.length ? Object.assign({}, S.groups[gi]) : {};
+  S.draftGi = gi;
+}
+function startEdit(gi) { S.draftGi = null; S.toSummary = true; go('needle', gi); }
+function newGroup() {
+  S.draftGi = null;
+  if (S.groups.length >= MAX_GROUPS) return afterGroups();
+  go('needle', S.groups.length);
+}
+function afterGroups() { go(S.looseNeedles === null ? 'loose' : 'summary'); }
+function resetAll() { fresh(allowed.includes('en') ? 'en' : allowed[0]); hideModal(); idleWarned = false; show(); }
+
+/* ---------- screens ---------- */
+const view = {};
+const kicker = gi => h('p', { class: 'kicker' }, t('set_n', { n: gi + 1 }));
+const h1 = text => h('h1', { tabindex: '-1' }, text);
+function takeErr() { const m = S.err; S.err = ''; return m ? h('p', { class: 'alert', role: 'alert' }, m) : null; }
+
+view.start = () => {
+  const c = [
+    h1(t('start_title')),
+    h('button', { type: 'button', class: 'btn primary big', onclick: () => go('mode') }, t('start_btn'))
+    /* Later steps add the "Ask a question" and "Staff login" buttons here. */
+  ];
+  if (allowed.length > 1) {
+    c.push(h('section', { class: 'langs', 'aria-labelledby': 'lh' },
+      h('h2', { id: 'lh' }, t('lang_label')),
+      h('div', { class: 'stack' }, allowed.map(l => choice(LANG_NAME[l], l === S.lang, () => { S.lang = l; show(); })))));
+  }
+  return c;
+};
+
+view.mode = () => [
+  h1(t('mode_title')),
+  h('div', { class: 'stack' },
+    choice(t('mode_pens'), false, () => { S.needleOnly = false; newGroup(); }),
+    choice(t('mode_needles'), false, () => { S.needleOnly = true; S.groups = []; S.looseNeedles = null; S.loose = 1; go('loose'); }))
+];
+
+view.needle = e => {
+  loadDraft(e.gi);
+  return [kicker(e.gi), h1(t('needle_q')),
+    h('div', { class: 'stack' }, [['YES', 'yes'], ['NO', 'no'], ['UNSURE', 'unsure']].map(([v, k]) =>
+      choice(t(k), S.draft.needle === v, () => { S.draft.needle = v; go('count', e.gi); })))];
+};
+
+/* Stepper: [-] number [+], optional [-10] [+10] row. Buttons disable at the limits. */
+function stepper(value, set, min, max, lessKey, moreKey, ten) {
+  const num = h('div', { class: 'num', 'aria-hidden': 'true' }, String(value));
+  const live = h('span', { class: 'sr', role: 'status' }, String(value));
+  const mk = (label, aria, d) => h('button', { type: 'button', class: 'btn', 'aria-label': aria, onclick: () => upd(d) }, label);
+  const btns = [[mk('−', t(lessKey), -1), -1], [mk('+', t(moreKey), 1), 1]];
+  if (ten) btns.push([mk('−10', t(lessKey) + ' (10)', -10), -10], [mk('+10', t(moreKey) + ' (10)', 10), 10]);
+  function upd(d) {
+    value = Math.max(min, Math.min(max, value + d));
+    set(value); num.textContent = value; live.textContent = value; sync();
+  }
+  function sync() { for (const [b, d] of btns) b.disabled = d < 0 ? value + d < min && value <= min : value + d > max && value >= max; }
+  sync();
+  return [h('div', { class: 'stepper' }, btns[0][0], num, btns[1][0]), live,
+    ten ? h('div', { class: 'quick' }, btns[2][0], btns[3][0]) : null];
+}
+
+view.count = e => {
+  loadDraft(e.gi);
+  if (!S.draft.penCount) S.draft.penCount = 1;
+  return [kicker(e.gi), h1(t('count_q')), h('p', { class: 'hint' }, t('count_hint')),
+    stepper(S.draft.penCount, v => { S.draft.penCount = v; }, 1, 20, 'fewer_pens', 'more_pens', false),
+    h('button', { type: 'button', class: 'btn primary', onclick: () => go('state', e.gi) }, t('next'))];
+};
+
+view.state = e => {
+  loadDraft(e.gi);
+  return [kicker(e.gi), h1(t('state_q')),
+    h('div', { class: 'stack' }, ['EMPTY', 'PARTIAL', 'UNOPENED'].map(v =>
+      choice(t(v), S.draft.condition === v, () => {
+        S.draft.condition = v;
+        if (v === 'EMPTY') {
+          S.draft.expiryMonth = 'NONE';
+          if (S.draft.reason === 'EXPIRED') delete S.draft.reason;
+          go('reason', e.gi);
+        } else {
+          if (S.draft.expiryMonth === 'NONE') delete S.draft.expiryMonth;
+          go('year', e.gi);
+        }
+      })))];
+};
+
+view.year = e => {
+  loadDraft(e.gi);
+  const y0 = new Date().getFullYear() - 5, years = [];
+  for (let y = y0; y <= y0 + 13; y++) years.push(y); // 5 years back to 8 years ahead
+  const cur = /^\d{4}-/.test(S.draft.expiryMonth || '') ? +S.draft.expiryMonth.slice(0, 4) : null;
+  return [kicker(e.gi), takeErr(), h1(t('year_q')), h('p', { class: 'hint' }, t('year_hint')),
+    h('div', { class: 'grid', style: 'margin-bottom:18px' }, years.map(y => choice(String(y), cur === y, () => go('month', e.gi, { year: y })))),
+    choice(t('cant_read'), S.draft.expiryMonth === 'UNREADABLE', () => { S.draft.expiryMonth = 'UNREADABLE'; go('reason', e.gi); })];
+};
+
+view.month = e => {
+  loadDraft(e.gi);
+  const sel = S.draft.expiryMonth || '';
+  return [kicker(e.gi), h1(t('month_q') + ' (' + e.year + ')'),
+    h('div', { class: 'grid' }, TXT.months[li()].map((m, i) => {
+      const v = e.year + '-' + String(i + 1).padStart(2, '0');
+      return choice(m, sel === v, () => { S.draft.expiryMonth = v; go('reason', e.gi); });
+    }))];
+};
+
+view.reason = e => {
+  loadDraft(e.gi);
+  const opts = ['SIDE_EFFECTS', 'DOSE_CHANGE', 'EXPIRED', 'NO_LONGER_NEEDED', 'OTHER']
+    .filter(r => !(r === 'EXPIRED' && S.draft.condition === 'EMPTY'));
+  return [kicker(e.gi), takeErr(), h1(t('reason_q')),
+    h('div', { class: 'stack' }, opts.map(r => choice(t(r), S.draft.reason === r, () => {
+      S.draft.reason = r;
+      S.groups[e.gi] = Object.assign({}, S.draft);
+      if (S.toSummary) go('summary');
+      else if (S.groups.length < MAX_GROUPS) go('more', e.gi);
+      else afterGroups();
+    })))];
+};
+
+view.more = () => [
+  h1(t('more_q')),
+  h('div', { class: 'stack' },
+    choice(t('more_yes'), false, () => newGroup()),
+    choice(t('more_no'), false, afterGroups))
+];
+
+view.loose = () => {
+  const min = S.needleOnly ? 1 : 0;
+  if (S.loose < min) S.loose = min;
+  return [h1(t(S.needleOnly ? 'loose_q_only' : 'loose_q')), h('p', { class: 'hint' }, t('loose_hint')),
+    stepper(S.loose, v => { S.loose = v; }, min, 100, 'fewer_needles', 'more_needles', true),
+    h('button', { type: 'button', class: 'btn primary', onclick: () => { S.looseNeedles = S.loose; go('summary'); } }, t('next'))];
+};
+
+function fmtExpiry(v) {
+  const m = /^(\d{4})-(\d{2})$/.exec(v || '');
+  return m ? TXT.months[li()][+m[2] - 1] + ' ' + m[1] : String(v || '');
+}
+
+view.summary = () => {
+  const rows = S.groups.map((g, i) => {
+    const exp = g.expiryMonth === 'NONE' ? t('expiry_none') : g.expiryMonth === 'UNREADABLE' ? t('expiry_unreadable') : fmtExpiry(g.expiryMonth);
+    const line = (k, v) => h('dd', null, h('span', null, t(k) + ': '), v);
+    return h('li', { class: 'row' },
+      h('dl', null, h('dt', null, t('pens_n', { n: g.penCount })),
+        line('lbl_needle', t(g.needle === 'YES' ? 'yes' : g.needle === 'NO' ? 'no' : 'unsure')),
+        line('lbl_state', t(g.condition)), line('lbl_expiry', exp), line('lbl_reason', t(g.reason))),
+      h('div', { class: 'acts' },
+        h('button', { type: 'button', class: 'btn', onclick: () => startEdit(i), 'aria-label': t('change') + ': ' + t('pens_n', { n: g.penCount }) }, t('change')),
+        h('button', { type: 'button', class: 'btn', onclick: () => askRemove(i), 'aria-label': t('remove') + ': ' + t('pens_n', { n: g.penCount }) }, t('remove'))));
+  });
+  const nk = S.needleOnly ? 'needles_only_row' : 'needles_row';
+  rows.push(h('li', { class: 'row' },
+    h('dl', null, h('dt', null, t(nk)), h('dd', null, String(S.looseNeedles || 0))),
+    h('button', { type: 'button', class: 'btn', onclick: () => { S.loose = S.looseNeedles || 0; go('loose'); }, 'aria-label': t('change') + ': ' + t(nk) }, t('change'))));
+  return [takeErr(), h1(t('summary_title')), h('ul', { class: 'rows' }, rows),
+    S.groups.some(g => g.reason === 'SIDE_EFFECTS') && h('p', { class: 'note', role: 'note' }, t('side_notice')),
+    h('p', { class: 'note plain' }, t('guidance')),
+    h('button', { type: 'button', class: 'btn primary', id: 'submit', onclick: submitVisit }, t('submit'))];
+};
+
+view.success = () => [
+  h1(t('done_title')),
+  h('p', { class: 'visit' }, S.visitNo),
+  h('p', null, t('done_give')),
+  h('p', { class: 'note plain' }, t('guidance')),
+  h('button', { type: 'button', class: 'btn primary', onclick: resetAll }, t('done_btn'))
+];
+
+view.fail = () => [h1(t('err_see'))];
+
+/* ---------- render ---------- */
+function show() {
+  const e = nav[nav.length - 1];
+  document.documentElement.lang = HTML_LANG[S.lang];
+  const main = h('main', { class: 'wrap' }, h('p', { class: 'brand' }, 'PenReturn'), view[e.n](e));
+  document.getElementById('app').replaceChildren(main);
+  const bar = document.getElementById('bar');
+  bar.replaceChildren();
+  const ended = e.n === 'success' || e.n === 'fail';
+  bar.hidden = e.n === 'start';
+  if (e.n !== 'start') {
+    if (e.n !== 'success') bar.append(h('button', { type: 'button', class: 'btn', onclick: back }, t('back')));
+    bar.append(h('button', { type: 'button', class: 'btn', onclick: ended ? resetAll : askHome }, t('home')));
+  }
+  const heading = main.querySelector('h1');
+  if (heading) heading.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+  clearTimeout(doneTimer);
+  if (e.n === 'success') doneTimer = setTimeout(resetAll, DONE_MS);
+  bump();
+}
+
+/* ---------- modal (start over, idle warning) ---------- */
+function showModal(title, text, buttons) {
+  const m = document.getElementById('modal');
+  m.replaceChildren(h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'mt', 'aria-describedby': 'md' },
+    h('h2', { id: 'mt' }, title), h('p', { id: 'md' }, text),
+    h('div', { class: 'stack' }, buttons.map((b, i) => h('button', { type: 'button', class: 'btn' + (i === 0 ? ' primary' : ''), onclick: b.fn }, b.label)))));
+  m.hidden = false;
+  for (const id of ['app', 'bar']) document.getElementById(id).inert = true;
+  m.querySelector('button').focus();
+}
+function hideModal() {
+  const m = document.getElementById('modal');
+  m.hidden = true; m.replaceChildren();
+  for (const id of ['app', 'bar']) document.getElementById(id).inert = !!S.sending;
+}
+function askRemove(i) {
+  showModal(t('remove_title'), t('remove_text'), [
+    { label: t('remove_no'), fn: () => { hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); } },
+    { label: t('remove_yes'), fn: () => {
+      hideModal();
+      S.groups.splice(i, 1); S.draftGi = null; S.toSummary = false;
+      nav = [{ n: 'start' }, { n: 'mode' }];
+      if (S.groups.length === 0 && !S.looseNeedles) { S.looseNeedles = null; S.needleOnly = false; return go('needle', 0); }
+      if (S.groups.length === 0) S.needleOnly = true; // only needles remain
+      go('summary');
+    } }]);
+}
+function askHome() {
+  showModal(t('confirm_title'), t('confirm_text'), [
+    { label: t('confirm_no'), fn: () => { hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); } },
+    { label: t('confirm_yes'), fn: resetAll }]);
+}
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape' && !document.getElementById('modal').hidden && !idleWarned) hideModal();
+});
+
+/* ---------- idle: warn after WARN_MS, reset RESET_MS later (not on the start or success screens) ---------- */
+function bump() {
+  if (idleWarned) return;
+  clearTimeout(warnTimer); clearTimeout(resetTimer);
+  const n = nav[nav.length - 1].n;
+  if (n === 'start' || n === 'success') return;
+  warnTimer = setTimeout(() => {
+    idleWarned = true;
+    showModal(t('idle_title'), t('idle_text'), [{ label: t('idle_cont'), fn: () => { idleWarned = false; clearTimeout(resetTimer); hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); bump(); } }]);
+    resetTimer = setTimeout(resetAll, RESET_MS);
+  }, WARN_MS);
+}
+['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'].forEach(ev => document.addEventListener(ev, bump, { passive: true }));
+
+/* ---------- submit ---------- */
+const say = msg => { document.getElementById('live').textContent = msg; };
+const pick = f => Math.max(0, S.groups.findIndex(f));
+
+/* While a submit is in flight nothing else on the page may navigate. */
+function setBusy(on) { for (const id of ['app', 'bar']) document.getElementById(id).inert = on; }
+async function submitVisit() {
+  if (S.sending) return;
+  const mine = sid;
+  S.sending = true; setBusy(true);
+  const btn = document.getElementById('submit');
+  btn.disabled = true; btn.setAttribute('aria-busy', 'true'); btn.textContent = t('sending'); say(t('sending'));
+  const body = {
+    language: S.lang, looseNeedles: S.looseNeedles || 0, needleOnly: S.needleOnly,
+    groups: S.needleOnly ? [] : S.groups.map(g => ({ needle: g.needle, penCount: g.penCount, condition: g.condition, expiryMonth: g.expiryMonth, reason: g.reason }))
+  };
+  const ctl = new AbortController();
+  const timeout = setTimeout(() => ctl.abort(), 15000);
+  let status = 0, j = null;
+  try {
+    const r = await fetch('/api/visits', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal });
+    status = r.status;
+    try { j = await r.json(); } catch (_) { j = null; }
+  } catch (_) { status = 0; j = null; }
+  clearTimeout(timeout);
+  if (mine !== sid) return; // the page was reset while sending
+  S.sending = false; setBusy(false);
+  if (status === 200 && j && j.ok === true && typeof j.visitNo === 'string') { S.visitNo = j.visitNo; nav = [{ n: 'success' }]; return show(); }
+  const code = j && j.error;
+  if (!j || !['validation', 'expiry_not_expired', 'expired_empty'].includes(code)) { nav.push({ n: 'fail' }); return show(); }
+  S.draftGi = null; S.toSummary = true;
+  if (code === 'expiry_not_expired') {
+    S.err = t('err_expiry');
+    return go('year', Number.isInteger(j.group) ? j.group : pick(g => g.reason === 'EXPIRED' && /^\d{4}-/.test(g.expiryMonth)));
+  }
+  if (code === 'expired_empty') {
+    S.err = t('err_empty');
+    return go('reason', Number.isInteger(j.group) ? j.group : pick(g => g.reason === 'EXPIRED' && g.condition === 'EMPTY'));
+  }
+  S.toSummary = false; S.err = t('err_generic'); show();
+}
+
+/* ---------- boot ---------- */
+new ResizeObserver(() => document.documentElement.style.setProperty('--bar-h', document.getElementById('bar').offsetHeight + 'px')).observe(document.getElementById('bar'));
+fresh('en');
+show();
+fetch('/api/state').then(r => r.json()).then(j => {
+  if (j && j.ok && Array.isArray(j.languages)) {
+    const l = j.languages.filter(x => LANGS.includes(x));
+    if (l.length) allowed = l;
+    if (!allowed.includes(S.lang)) S.lang = allowed[0];
+    if (nav.length === 1 && nav[0].n === 'start') show();
+  }
+}).catch(() => {});

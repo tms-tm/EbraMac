@@ -212,7 +212,9 @@ public class PatientServer {
             String visitNo = fileManager.addPending(p, LocalDate.now().toString());
             sendJson(ex, 200, "{\"ok\":true,\"visitNo\":\"" + visitNo + "\"}");
         } catch (ValidationException e) {
-            sendJson(ex, statusFor(e.getCode()), errorJson(e.getCode(), e.getMessage()));
+            String err = errorJson(e.getCode(), e.getMessage());
+            if (e.getGroup() >= 0) err = err.substring(0, err.length() - 1) + ",\"group\":" + e.getGroup() + "}";
+            sendJson(ex, statusFor(e.getCode()), err);
         } catch (RuntimeException e) {
             // never include the request in a message: a visit holds no names, but keep the habit
             sendJson(ex, 500, errorJson("server", "Please see the pharmacist."));

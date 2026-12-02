@@ -399,6 +399,12 @@ public class SystemVerificationTest {
             check(httpCall(c, port, "POST", "/api/visits", good, "application/json", null).contains("200 {\"ok\":true,\"visitNo\":\"V-001\"}"), "first visit gets V-001");
             check(httpCall(c, port, "POST", "/api/visits", good, "application/json", null).contains("\"visitNo\":\"V-002\""), "second visit gets V-002");
             check(httpCall(c, port, "POST", "/api/visits", "{\"language\":\"en\",\"needleOnly\":true,\"looseNeedles\":4,\"groups\":[]}", "application/json", null).startsWith("200"), "needle-only visit is accepted");
+            String twoGroups = "{\"language\":\"en\",\"looseNeedles\":0,\"groups\":[{\"needle\":\"NO\",\"penCount\":1,\"condition\":\"PARTIAL\",\"expiryMonth\":\""
+                    + future + "\",\"reason\":\"OTHER\"},{\"needle\":\"NO\",\"penCount\":1,\"condition\":\"PARTIAL\",\"expiryMonth\":\""
+                    + future + "\",\"reason\":\"EXPIRED\"}]}";
+            String badDate = httpCall(c, port, "POST", "/api/visits", twoGroups, "application/json", null);
+            check(badDate.startsWith("400") && badDate.contains("\"error\":\"expiry_not_expired\"") && badDate.contains("\"group\":1"),
+                    "EXPIRED reason with a future date names its group: " + badDate);
             check(httpCall(c, port, "POST", "/api/visits", "{\"language\":\"en\",\"needleOnly\":true,\"looseNeedles\":4,\"groups\":[{}]}", "application/json", null).startsWith("400"), "needle-only with pens is refused");
             check(httpCall(c, port, "POST", "/api/visits", good.replace("\"penCount\":2", "\"penCount\":21"), "application/json", null).startsWith("400"), "21 pens is refused (400)");
             check(httpCall(c, port, "POST", "/api/visits", good.replace("\"en\"", "\"bm\""), "application/json", null).startsWith("400"), "an unchecked language is refused");
