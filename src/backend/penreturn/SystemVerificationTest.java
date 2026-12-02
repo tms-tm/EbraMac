@@ -346,6 +346,143 @@ public class SystemVerificationTest {
             failed++;
         }
 
+        // SCENARIO 10: JSON READER (valid input, escapes, and every kind of bad input)
+        System.out.println("\n[TEST SCENARIO 10] JSON Reader (nesting, escapes, bad input)...");
+        try {
+            Json j = Json.parse(" {\"a\": 1, \"b\": [ {\"c\":\"x\\u0041\\n\\\"q\"}, true, null ], \"n\": -2.5e1, \"s\":\"\\u4e2d\"} ");
+            check(j.isObject() && j.integer("a", -1) == 1, "integer member");
+            check(j.get("b").isArray() && j.get("b").size() == 3, "array of 3");
+            check(j.get("b").at(0).str("c", "").equals("xA\n\"q"), "escapes: " + j.get("b").at(0).str("c", ""));
+            check(j.get("b").at(1).asBool() && j.get("b").at(2).type() == Json.NULL, "true and null");
+            check(j.get("n").asNumber() == -25.0, "exponent number");
+            check(j.str("s", "").equals("\u4e2d"), "unicode escape");
+            check(j.str("missing", "d").equals("d") && j.integer("missing", 7) == 7 && j.at(0) == null && j.get("b").at(9) == null, "defaults for missing members");
+            check(Json.parse("{\"x\":1.5}").integer("x", -1) == -1, "1.5 is not a whole number");
+            check(Json.parse("{\"x\":\"1\"}").integer("x", -1) == -1, "a string is not a number");
+            check(Json.parse("[]").size() == 0 && Json.parse("{}").size() == 0, "empty array and object");
+            String[] bad = {"", "{", "{\"a\":}", "{\"a\":1", "[1,2", "\"abc", "{\"a\":1} x", "[1,]", "{\"a\" 1}", "{'a':1}",
+                    "{\"a\":\"\\q\"}", "{\"a\":\"line\nbreak\"}", "[[[[[[[[[1]]]]]]]]]", "nul", "-", "{\"a\":1e999}"};
+            for (int i = 0; i < bad.length; i++) {
+                boolean refused = false;
+                try { Json.parse(bad[i]); } catch (ValidationException e) { refused = true; }
+                check(refused, "must be refused: " + bad[i]);
+            }
+            boolean nullRefused = false;
+            try { Json.parse(null); } catch (ValidationException e) { nullRefused = true; }
+            check(nullRefused, "null input is refused");
+            System.out.println("  --> [PASS] JSON reader accepts valid input and refuses " + bad.length + " kinds of bad input.");
+            passed++;
+        } catch (Throwable t2) {
+            System.out.println("  --> [FAIL] Scenario 10 failed: " + t2);
+            failed++;
+        }
+
+        // SCENARIO 11: PATIENT ROUTES (a real server on this computer, a temporary data folder)
+        System.out.println("\n[TEST SCENARIO 11] Patient Routes: visits, state, placard, local-only guard...");
+        PatientServer srv = null;
+        File dir11 = null;
+        try {
+            dir11 = java.nio.file.Files.createTempDirectory("penreturn-routes").toFile();
+            try (PrintWriter pw = new PrintWriter(new java.io.OutputStreamWriter(new java.io.FileOutputStream(new File(dir11, "instructions_en.txt")), "UTF-8"))) {
+                pw.println("Return pens to the pharmacist \u4e2d\u6587");
+            }
+            FileManager fm = new FileManager(dir11.getAbsolutePath());
+            srv = new PatientServer(fm, 0);
+            srv.start();
+            final int port = srv.getPort();
+            java.net.http.HttpClient c = java.net.http.HttpClient.newHttpClient();
+            java.time.LocalDate today = java.time.LocalDate.now();
+            String future = String.format("%04d-%02d", today.plusMonths(6).getYear(), today.plusMonths(6).getMonthValue());
+            String good = "{\"language\":\"en\",\"looseNeedles\":2,\"groups\":[{\"needle\":\"NO\",\"penCount\":2,\"condition\":\"PARTIAL\",\"expiryMonth\":\""
+                    + future + "\",\"reason\":\"NO_LONGER_NEEDED\"}]}";
+
+            check(httpCall(c, port, "POST", "/api/visits", good, "application/json", null).contains("200 {\"ok\":true,\"visitNo\":\"V-001\"}"), "first visit gets V-001");
+            check(httpCall(c, port, "POST", "/api/visits", good, "application/json", null).contains("\"visitNo\":\"V-002\""), "second visit gets V-002");
+            check(httpCall(c, port, "POST", "/api/visits", "{\"language\":\"en\",\"needleOnly\":true,\"looseNeedles\":4,\"groups\":[]}", "application/json", null).startsWith("200"), "needle-only visit is accepted");
+            check(httpCall(c, port, "POST", "/api/visits", "{\"language\":\"en\",\"needleOnly\":true,\"looseNeedles\":4,\"groups\":[{}]}", "application/json", null).startsWith("400"), "needle-only with pens is refused");
+            check(httpCall(c, port, "POST", "/api/visits", good.replace("\"penCount\":2", "\"penCount\":21"), "application/json", null).startsWith("400"), "21 pens is refused (400)");
+            check(httpCall(c, port, "POST", "/api/visits", good.replace("\"en\"", "\"bm\""), "application/json", null).startsWith("400"), "an unchecked language is refused");
+            check(httpCall(c, port, "POST", "/api/visits", "{}", "application/json", null).startsWith("400"), "empty visit is refused");
+            check(httpCall(c, port, "POST", "/api/visits", "{not json", "application/json", null).startsWith("400"), "bad JSON is refused");
+            check(httpCall(c, port, "POST", "/api/visits", good, "text/plain", null).startsWith("415"), "wrong content type gives 415");
+            check(httpCall(c, port, "GET", "/api/visits", null, null, null).startsWith("405"), "GET on visits gives 405");
+            StringBuilder big = new StringBuilder("{\"language\":\"en\",\"pad\":\"");
+            for (int i = 0; i < 9000; i++) big.append('x');
+            check(httpCall(c, port, "POST", "/api/visits", big + "\"}", "application/json", null).startsWith("413"), "a body over 8 KB gives 413");
+            check(httpCall(c, port, "POST", "/api/visits", good, "application/json", "http://evil.example").startsWith("403"), "another website's Origin gives 403");
+            check(httpCall(c, port, "POST", "/api/visits", good, "application/json", "http://localhost:" + port).startsWith("200"), "our own Origin is allowed");
+
+            String state = httpCall(c, port, "GET", "/api/state", null, null, null);
+            check(state.startsWith("200") && state.contains("\"languages\":[\"en\"]") && state.contains("\"pendingCount\":4") && state.contains("\"micLanguages\":[]"),
+                    "state shows the checked language, 4 pending and no voice without a key: " + state);
+            String placard = httpCall(c, port, "GET", "/api/placard?lang=en", null, null, null);
+            check(placard.startsWith("200") && placard.contains("Return pens to the pharmacist") && placard.contains("\u4e2d\u6587"), "placard text arrives with its Chinese characters: " + placard);
+            check(httpCall(c, port, "GET", "/api/placard?lang=zh", null, null, null).startsWith("400"), "an unchecked language has no placard");
+            check(httpCall(c, port, "GET", "/api/placard?lang=..%2Fusers", null, null, null).startsWith("400"), "a path in the language is refused");
+
+            // the Host header must name this computer
+            String raw;
+            try (java.net.Socket sock = new java.net.Socket("127.0.0.1", port)) {
+                sock.getOutputStream().write(("GET /api/state HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+                raw = new java.io.BufferedReader(new java.io.InputStreamReader(sock.getInputStream(), "UTF-8")).readLine();
+            }
+            check(raw != null && raw.contains(" 403 "), "a wrong Host header gives 403: " + raw);
+
+            // what was answered "ok" is really on disk
+            int[] n = new int[1];
+            new FileManager(dir11.getAbsolutePath()).loadPending(n, today.toString());
+            check(n[0] == 4, "4 visits saved in pending.txt, found " + n[0]);
+
+            // a present but unusable number or flag is refused, never saved as 0
+            String[] badNum = { "\"7\"", "2.5", "1e10", "null", "true" };
+            for (int i = 0; i < badNum.length; i++) {
+                String r = httpCall(c, port, "POST", "/api/visits", good.replace("\"looseNeedles\":2", "\"looseNeedles\":" + badNum[i]), "application/json", null);
+                check(r.startsWith("400") && r.contains("Needles must be 0 to 100."), "looseNeedles " + badNum[i] + " gives 400: " + r);
+            }
+            check(httpCall(c, port, "POST", "/api/visits", good.replace("\"penCount\":2", "\"penCount\":\"2\""), "application/json", null).startsWith("400"), "penCount as a string is refused");
+            check(httpCall(c, port, "POST", "/api/visits", good.replace("\"penCount\":2", "\"penCount\":1.5"), "application/json", null).startsWith("400"), "penCount 1.5 is refused");
+            check(httpCall(c, port, "POST", "/api/visits", "{\"language\":\"en\",\"needleOnly\":\"true\",\"looseNeedles\":4,\"groups\":[]}", "application/json", null).startsWith("400"), "needleOnly as a string is refused");
+            new FileManager(dir11.getAbsolutePath()).loadPending(n, today.toString());
+            check(n[0] == 4, "bad numbers saved nothing, found " + n[0]);
+
+            // a sibling folder of the web root (patient-old) is not served
+            File web = new File("src" + File.separator + "frontend" + File.separator + "patient");
+            File sib = new File(web.getParentFile(), "patient-old");
+            if (web.isDirectory() && !sib.exists() && sib.mkdir()) {
+                File secret = new File(sib, "x.txt");
+                try {
+                    try (PrintWriter pw = new PrintWriter(secret)) { pw.println("secret"); }
+                    String got;
+                    try (java.net.Socket sock = new java.net.Socket("127.0.0.1", port)) {
+                        sock.getOutputStream().write(("GET /..%2Fpatient-old/x.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+                        got = new java.io.BufferedReader(new java.io.InputStreamReader(sock.getInputStream(), "UTF-8")).readLine();
+                    }
+                    check(got != null && got.contains(" 404 "), "a sibling folder is not served: " + got);
+                } finally { secret.delete(); sib.delete(); }
+            }
+
+            // 50 waiting: the next visit gets 409 and the fixed message
+            for (int i = 0; i < 46; i++) check(httpCall(c, port, "POST", "/api/visits", good, "application/json", null).startsWith("200"), "fill pending, visit " + i);
+            String full = httpCall(c, port, "POST", "/api/visits", good, "application/json", null);
+            check(full.startsWith("409") && full.contains("\"message\":\"Please see the pharmacist.\""), "51st visit gives 409: " + full);
+
+            // pending.txt that cannot be read (a directory stands in for it): 500, no visit number
+            File pend = new File(dir11, "pending.txt");
+            check(pend.delete() && pend.mkdir(), "set up unreadable pending.txt");
+            String unreadable = httpCall(c, port, "POST", "/api/visits", good, "application/json", null);
+            check(unreadable.startsWith("500") && unreadable.contains("\"message\":\"Please see the pharmacist.\"") && !unreadable.contains("visitNo"),
+                    "unreadable pending gives 500 without a visit number: " + unreadable);
+            pend.delete();
+            System.out.println("  --> [PASS] Routes accept good visits, refuse bad ones, hide unchecked languages and answer only to this computer.");
+            passed++;
+        } catch (Throwable t2) {
+            System.out.println("  --> [FAIL] Scenario 11 failed: " + t2);
+            failed++;
+        } finally {
+            if (srv != null) srv.stop();
+            if (dir11 != null) { File[] fs = dir11.listFiles(); if (fs != null) for (File f : fs) f.delete(); dir11.delete(); }
+        }
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");
@@ -369,5 +506,15 @@ public class SystemVerificationTest {
         PendingReturn v = new PendingReturn("en", 0);
         v.addGroup(new PendingReturn.Group("NO", 2, "PARTIAL", futureMonth, "NO_LONGER_NEEDED"));
         return v;
+    }
+
+    /** One HTTP call to our own server. Returns "<status> <body>". */
+    private static String httpCall(java.net.http.HttpClient c, int port, String method, String path, String body, String type, String origin) throws Exception {
+        java.net.http.HttpRequest.Builder b = java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + path));
+        if (type != null) b.header("Content-Type", type);
+        if (origin != null) b.header("Origin", origin);
+        b.method(method, body == null ? java.net.http.HttpRequest.BodyPublishers.noBody() : java.net.http.HttpRequest.BodyPublishers.ofString(body));
+        java.net.http.HttpResponse<String> r = c.send(b.build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+        return r.statusCode() + " " + r.body();
     }
 }

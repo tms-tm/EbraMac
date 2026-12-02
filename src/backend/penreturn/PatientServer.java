@@ -19,10 +19,12 @@ import java.time.format.DateTimeFormatter;
  * Small web server for the patient screens, built only on the JDK's own com.sun.net.httpserver
  * package (no external libraries). It listens on this computer only (127.0.0.1).
  *
- *   GET  /   -> files in the src/frontend/patient/ folder
+ *   GET  /               -> files in the src/frontend/patient/ folder
+ *   GET  /api/state      -> checked languages, voice languages, number of pending visits
+ *   POST /api/visits     -> a patient's pending visit (JSON), answers {"ok":true,"visitNo":"V-014"}
+ *   GET  /api/placard    -> the patient placard text for one language
  *
- * The routes for pending visits, staff login and the rest are added with the web API
- * (see docs/superpowers/specs/2026-12-01-api-contract.md).
+ * The staff routes are added with the rest of the web API (docs/superpowers/specs/2026-12-01-api-contract.md).
  * Contains no System.out calls; the caller decides how to report the address.
  * Run on its own with:  java -cp bin penreturn.PatientServer
  */
@@ -48,6 +50,9 @@ public class PatientServer {
         server = HttpServer.create(new InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), port), 0);
         pool = java.util.concurrent.Executors.newFixedThreadPool(8);
         server.setExecutor(pool);
+        server.createContext("/api/state", this::handleState);
+        server.createContext("/api/visits", this::handleVisits);
+        server.createContext("/api/placard", this::handlePlacard);
         server.createContext("/", this::handleStatic);
         server.start();
     }
@@ -57,11 +62,205 @@ public class PatientServer {
         if (pool != null) pool.shutdownNow();
     }
 
-    public int getPort() { return port; }
+    /** The port in use (the real one when started with port 0). */
+    public int getPort() { return server != null ? server.getAddress().getPort() : port; }
 
     /** Address of the patient screen on this computer, e.g. http://localhost:8080 */
     public String getLanAddress() {
-        return "http://localhost:" + port;
+        return "http://localhost:" + getPort();
+    }
+
+    // ---------------------------------------------------------------------
+    // Patient routes (no login). The page holds no business logic: Java checks everything.
+    // ---------------------------------------------------------------------
+
+    private static final String[] LANGS = PendingReturn.LANGS;
+
+    /** The languages a fluent speaker has checked (config CHECKED_LANGUAGES). Unchecked languages are never offered. */
+    private String[] checkedLanguages() {
+        String[] parts = fileManager.getConfig("CHECKED_LANGUAGES", "en").split(",");
+        String[] out = new String[LANGS.length];
+        int n = 0;
+        for (int i = 0; i < parts.length; i++) {
+            String code = parts[i].trim().toLowerCase();
+            for (int k = 0; k < LANGS.length; k++) {
+                if (LANGS[k].equals(code) && !contains(out, n, code)) out[n++] = code;
+            }
+        }
+        if (n == 0) out[n++] = "en";
+        return java.util.Arrays.copyOf(out, n);
+    }
+
+    private static boolean contains(String[] list, int count, String value) {
+        for (int i = 0; i < count; i++) if (list[i].equals(value)) return true;
+        return false;
+    }
+
+    /** True when config.txt has a real API key (not empty, not the example text). */
+    private boolean apiKeyConfigured() {
+        String k = fileManager.getConfig("API_KEY", "").trim();
+        return !(k.isEmpty() || k.toUpperCase().startsWith("YOUR_") || k.equalsIgnoreCase("dummy"));
+    }
+
+    private static String jsonList(String[] items) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < items.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append('"').append(AIHelper.escapeJson(items[i])).append('"');
+        }
+        return sb.append(']').toString();
+    }
+
+    /**
+     * Only this computer's own pages may call the API: the Host must be localhost or 127.0.0.1 on our
+     * port (stops DNS tricks), and a browser Origin, when sent, must be the same (stops other websites
+     * from posting to us). Answers 403 and returns false otherwise.
+     */
+    private boolean localOnly(HttpExchange ex) throws IOException {
+        int p = getPort();
+        String host = ex.getRequestHeaders().getFirst("Host");
+        String origin = ex.getRequestHeaders().getFirst("Origin");
+        boolean hostOk = host != null && (host.equalsIgnoreCase("localhost:" + p) || host.equals("127.0.0.1:" + p));
+        boolean originOk = origin == null || origin.equalsIgnoreCase("http://localhost:" + p) || origin.equals("http://127.0.0.1:" + p);
+        if (hostOk && originOk) return true;
+        sendJson(ex, 403, "{\"ok\":false,\"error\":\"forbidden\",\"message\":\"Not allowed.\"}");
+        return false;
+    }
+
+    private static String errorJson(String code, String message) {
+        return "{\"ok\":false,\"error\":\"" + AIHelper.escapeJson(code) + "\",\"message\":\"" + AIHelper.escapeJson(message) + "\"}";
+    }
+
+    private static int statusFor(String code) {
+        if ("full".equals(code)) return 409;
+        if ("server".equals(code)) return 500;
+        return 400;
+    }
+
+    private void handleState(HttpExchange ex) throws IOException {
+        try {
+            if (!localOnly(ex)) return;
+            if (!"GET".equals(ex.getRequestMethod())) { sendJson(ex, 405, errorJson("method", "Use GET.")); return; }
+            int[] n = new int[1];
+            fileManager.loadPending(n, LocalDate.now().toString());
+            String[] checked = checkedLanguages();
+            // voice is offered for English and Bahasa Melayu only, and only when an API key is set
+            String[] mic = new String[2];
+            int m = 0;
+            if (apiKeyConfigured()) {
+                for (int i = 0; i < checked.length; i++) if (checked[i].equals("en") || checked[i].equals("bm")) mic[m++] = checked[i];
+            }
+            sendJson(ex, 200, "{\"ok\":true,\"languages\":" + jsonList(checked) + ",\"pendingCount\":" + n[0]
+                    + ",\"micLanguages\":" + jsonList(java.util.Arrays.copyOf(mic, m)) + "}");
+        } catch (RuntimeException e) {
+            sendJson(ex, 500, errorJson("server", "Please see the pharmacist."));
+        }
+    }
+
+    private void handlePlacard(HttpExchange ex) throws IOException {
+        try {
+            if (!localOnly(ex)) return;
+            if (!"GET".equals(ex.getRequestMethod())) { sendJson(ex, 405, errorJson("method", "Use GET.")); return; }
+            String q = ex.getRequestURI().getRawQuery();
+            String lang = q == null ? "" : param(q, "lang").trim().toLowerCase();
+            if (!contains(checkedLanguages(), checkedLanguages().length, lang)) {
+                sendJson(ex, 400, errorJson("validation", "Language not available."));
+                return;
+            }
+            sendJson(ex, 200, "{\"ok\":true,\"text\":\"" + AIHelper.escapeJson(fileManager.readInstructionFile(lang)) + "\"}");
+        } catch (RuntimeException e) {
+            sendJson(ex, 500, errorJson("server", "Please see the pharmacist."));
+        }
+    }
+
+    /** POST /api/visits: builds a PendingReturn from the JSON and lets FileManager check and save it. */
+    private void handleVisits(HttpExchange ex) throws IOException {
+        try {
+            if (!localOnly(ex)) return;
+            if (!"POST".equals(ex.getRequestMethod())) { sendJson(ex, 405, errorJson("method", "Use POST.")); return; }
+            String type = ex.getRequestHeaders().getFirst("Content-Type");
+            if (type == null || !type.toLowerCase().startsWith("application/json")) {
+                sendJson(ex, 415, errorJson("validation", "Send JSON."));
+                return;
+            }
+            String body = readBody(ex.getRequestBody());
+            if (body == null) { sendJson(ex, 413, errorJson("validation", "Request too large.")); return; }
+            Json root = Json.parse(body);
+            if (!root.isObject()) throw new ValidationException("Bad request.");
+            int loose = wholeNumber(root, "looseNeedles", "Needles must be 0 to 100.");
+            PendingReturn p = new PendingReturn(root.str("language", ""), loose);
+            Json groups = root.get("groups");
+            if (root.get("needleOnly") != null && !root.get("needleOnly").isBool()) {
+                throw new ValidationException("Needles only must be true or false.");
+            }
+            boolean needleOnly = root.bool("needleOnly", false);
+            if (groups != null && !groups.isArray()) throw new ValidationException("Bad request.");
+            int count = groups == null ? 0 : groups.size();
+            if (needleOnly && count > 0) throw new ValidationException("A needles-only visit has no pens.");
+            if (!needleOnly && count == 0 && loose < 1) {
+                throw new ValidationException("Enter the needles or the pens you are returning.");
+            }
+            for (int i = 0; i < count; i++) {
+                Json g = groups.at(i);
+                if (g == null || !g.isObject()) throw new ValidationException("Bad request.");
+                p.addGroup(new PendingReturn.Group(g.str("needle", ""), wholeNumber(g, "penCount", "Pens in a group must be 1 to 20."), g.str("condition", ""),
+                        g.str("expiryMonth", ""), g.str("reason", "")));
+            }
+            if (!contains(checkedLanguages(), checkedLanguages().length, p.getLanguage())) {
+                throw new ValidationException("Language not available.");
+            }
+            String visitNo = fileManager.addPending(p, LocalDate.now().toString());
+            sendJson(ex, 200, "{\"ok\":true,\"visitNo\":\"" + visitNo + "\"}");
+        } catch (ValidationException e) {
+            sendJson(ex, statusFor(e.getCode()), errorJson(e.getCode(), e.getMessage()));
+        } catch (RuntimeException e) {
+            // never include the request in a message: a visit holds no names, but keep the habit
+            sendJson(ex, 500, errorJson("server", "Please see the pharmacist."));
+        }
+    }
+
+    // ---- small helpers ----
+
+    /** Whole-number member; 0 if missing, but a member that is present and not a usable whole number is refused. */
+    private static int wholeNumber(Json o, String key, String message) throws ValidationException {
+        int v = o.integer(key, Integer.MIN_VALUE);
+        if (o.get(key) != null && v == Integer.MIN_VALUE) throw new ValidationException(message);
+        return o.get(key) == null ? 0 : v;
+    }
+
+    /** Reads a form-urlencoded value (or a query string value) without any Map: scans for key=. */
+    private static String param(String body, String key) {
+        String[] pairs = body.split("&");
+        for (int i = 0; i < pairs.length; i++) {
+            int eq = pairs[i].indexOf('=');
+            if (eq <= 0) continue;
+            try {
+                if (URLDecoder.decode(pairs[i].substring(0, eq), "UTF-8").equals(key)) {
+                    return URLDecoder.decode(pairs[i].substring(eq + 1), "UTF-8");
+                }
+            } catch (Exception ignored) { }
+        }
+        return "";
+    }
+
+    /** Reads the request body; null if it is longer than 8 KB. */
+    private static String readBody(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[1024];
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            out.write(buf, 0, n);
+            if (out.size() > MAX_BODY) return null;
+        }
+        return out.toString("UTF-8");
+    }
+
+    private static void sendJson(HttpExchange ex, int code, String json) throws IOException {
+        byte[] b = json.getBytes("UTF-8");
+        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        ex.getResponseHeaders().set("Cache-Control", "no-store");
+        ex.sendResponseHeaders(code, b.length);
+        try (OutputStream os = ex.getResponseBody()) { os.write(b); }
     }
 
     // ---------------------------------------------------------------------
@@ -72,7 +271,8 @@ public class PatientServer {
         String path = ex.getRequestURI().getPath();
         if (path.endsWith("/")) path += "index.html";
         File f = new File(webRoot, path.substring(1)).getCanonicalFile();
-        if (!f.getPath().startsWith(webRoot.getCanonicalPath()) || !f.isFile()
+        String root = webRoot.getCanonicalPath();
+        if (!f.getPath().startsWith(root + File.separator) || !f.isFile()
                 || !("GET".equals(ex.getRequestMethod()) || "HEAD".equals(ex.getRequestMethod()))) {
             byte[] b = "Not found".getBytes("UTF-8");
             ex.sendResponseHeaders(404, b.length);

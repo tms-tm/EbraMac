@@ -118,6 +118,7 @@ public class FileManager {
             putConfig("PENBODY_STREAM", "PHARMACEUTICAL_PLASTIC_RECYCLING");
             putConfig("MAX_STORAGE_DAYS", "30");
             putConfig("FRONTEND", "WEB");
+            putConfig("CHECKED_LANGUAGES", "en");
             putConfig("SHARPS_CAPACITY", "150");
             putConfig("PENBODY_CAPACITY", "100");
             putConfig("UI_MODE", "UNICODE");
@@ -671,7 +672,8 @@ public class FileManager {
         }
 
         StringBuilder sb = new StringBuilder();
-        try (BufferedReader br = new BufferedReader(new FileReader(f))) {
+        // UTF-8, so Malay, Chinese and Tamil text reads the same on every computer
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"))) {
             String line;
             while ((line = br.readLine()) != null) {
                 sb.append(line).append("\n");
