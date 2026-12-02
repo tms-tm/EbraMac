@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speech check</title>
+<style>
+  body { font: 20px/1.5 system-ui, sans-serif; max-width: 760px; margin: 24px auto; padding: 0 16px; color: #111; }
+  h1 { font-size: 28px; }
+  button, select { font: inherit; min-height: 64px; padding: 0 20px; margin: 4px 8px 4px 0; }
+  #out { border: 2px solid #111; min-height: 120px; padding: 12px; white-space: pre-wrap; }
+  #log td, #log th { border: 1px solid #555; padding: 6px 10px; text-align: left; }
+  #log { border-collapse: collapse; margin-top: 16px; }
+</style>
+</head>
+<body>
+<h1>Speech check (team test only)</h1>
+<p>Shows what the browser hears. Nothing is sent to our server and no AI is used.
+(Chrome sends the audio to Google, so it needs the internet.)</p>
+<p id="support"></p>
+
+<label>Language
+  <select id="lang">
+    <option value="en-US">English (en-US)</option>
+    <option value="ms-MY">Bahasa Melayu (ms-MY)</option>
+  </select>
+</label>
+<button id="go">Start listening</button>
+<p>Online: <b id="net"></b></p>
+
+<h2>Last result</h2>
+<div id="out" aria-live="polite">-</div>
+
+<h2>Results (copy these into the notes)</h2>
+<table id="log"><tr><th>#</th><th>Online</th><th>Language</th><th>Heard</th><th>Confidence</th></tr></table>
+
+<script>
+(function () {
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var go = document.getElementById("go");
+  var out = document.getElementById("out");
+  var log = document.getElementById("log");
+  var lang = document.getElementById("lang");
+  var net = document.getElementById("net");
+  var count = 0, rec = null;
+
+  function showNet() { net.textContent = navigator.onLine ? "yes" : "no"; }
+  showNet();
+  window.addEventListener("online", showNet);
+  window.addEventListener("offline", showNet);
+
+  if (!SR) {
+    document.getElementById("support").textContent = "This browser has no speech recognition. Use Chrome or Edge.";
+    go.disabled = true;
+    return;
+  }
+  document.getElementById("support").textContent = "Speech recognition is available.";
+
+  function addRow(heard, conf) {
+    var tr = log.insertRow(-1);
+    var cells = [++count, navigator.onLine ? "yes" : "no", lang.value, heard, conf];
+    for (var i = 0; i < cells.length; i++) tr.insertCell(-1).textContent = cells[i];
+  }
+
+  go.addEventListener("click", function () {
+    if (rec) { rec.stop(); return; }
+    rec = new SR();
+    rec.lang = lang.value;
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    out.textContent = "Listening...";
+    go.textContent = "Stop";
+    rec.onresult = function (e) {
+      var r = e.results[e.results.length - 1][0];
+      out.textContent = r.transcript;
+      addRow(r.transcript, Math.round(r.confidence * 100) + "%");
+    };
+    rec.onerror = function (e) {
+      out.textContent = "Error: " + e.error;
+      addRow("(error: " + e.error + ")", "-");
+    };
+    rec.onend = function () {
+      rec = null;
+      go.textContent = "Start listening";
+    };
+    rec.start();
+  });
+})();
+</script>
+</body>
+</html>
