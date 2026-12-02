@@ -15,10 +15,10 @@ import java.time.format.DateTimeFormatter;
  */
 public class PenReturnApp {
     // Fixed maximum for each plain-array store; adding past it throws ContainerFullException.
-    public static final int MAX_RETURNS = 10000;
-    public static final int MAX_PICKUPS = 2000;
-    public static final int MAX_INCIDENTS = 2000;
-    public static final int MAX_CONTAINERS = 500;
+    public static final int MAX_RETURNS = 2000;
+    public static final int MAX_PICKUPS = 500;
+    public static final int MAX_INCIDENTS = 1000;
+    public static final int MAX_CONTAINERS = 200;
 
     private final FileManager fileManager;
     private final AIHelper aiHelper;
@@ -44,6 +44,8 @@ public class PenReturnApp {
     private final double costPerPen;
     private final String penBodyStream;
     private final int maxStorageDays;
+    private final int sharpsCapacity;
+    private final int penBodyCapacity;
 
     public PenReturnApp() {
         this(new FileManager());
@@ -67,6 +69,9 @@ public class PenReturnApp {
         } catch (NumberFormatException ignored) {}
         this.maxStorageDays = parsedDays;
 
+        this.sharpsCapacity = configuredCapacity("SHARPS_CAPACITY", 150);
+        this.penBodyCapacity = configuredCapacity("PENBODY_CAPACITY", 100);
+
         String apiKey = fileManager.getConfig("API_KEY", "");
         String apiUrl = fileManager.getConfig("API_URL", "https://api.ilmu.ai/v1/chat/completions");
         String model = fileManager.getConfig("MODEL", "ilmu-glm-5.3");
@@ -89,18 +94,36 @@ public class PenReturnApp {
         this.incidents = fileManager.loadIncidents(outCount);
         this.incidentCount = outCount[0];
 
-        ensureDefaultContainers();
+        ensureActiveContainers();
     }
 
-    private void ensureDefaultContainers() {
-        if (containerCount == 0) {
+    /** Spec 5.4: a number of at least 100, else a warning and the default. */
+    private int configuredCapacity(String key, int def) {
+        String v = fileManager.getConfig(key, String.valueOf(def));
+        try {
+            int n = Integer.parseInt(v.trim());
+            if (n >= 100) return n;
+        } catch (NumberFormatException ignored) { }
+        fileManager.addWarning(key + " must be a number of at least 100 (got \"" + v + "\"); using " + def + ".");
+        return def;
+    }
+
+    /** Makes sure each type has one ACTIVE bin (also when the others are SEALED or COLLECTED). */
+    private void ensureActiveContainers() {
+        boolean changed = false;
+        for (int t = 0; t < 2; t++) {
+            boolean sharps = t == 0;
+            if (activeCount(sharps) > 1) fileManager.addWarning("containers.txt has more than one ACTIVE " + (sharps ? "sharps" : "pen-body") + " container; the first one is used.");
+            if (activeOf(sharps) != null) continue;
             try {
-                addContainer(new SharpsContainer("SC-" + branchId + "-01", 100, 0, "ACTIVE", "-"));
-                addContainer(new PenBodyContainer("PC-" + branchId + "-01", 200, 0, "ACTIVE", "-", penBodyStream));
-                saveContainers();
-            } catch (ContainerFullException | IOException e) {
-                fileManager.addWarning("Could not create the default containers: " + e.getMessage());
+                addContainer(newBin(sharps, nextId(sharps), capacityFor(sharps)));
+                changed = true;
+            } catch (ContainerFullException e) {
+                fileManager.addWarning("Could not create the " + (sharps ? "sharps" : "pen-body") + " container: " + e.getMessage());
             }
+        }
+        if (changed) {
+            try { saveContainers(); } catch (IOException e) { fileManager.addWarning("Could not save the new containers: " + e.getMessage()); }
         }
     }
 
@@ -253,29 +276,191 @@ public class PenReturnApp {
         return null;
     }
 
-    public SharpsContainer createNewSharpsContainer(int capacity) throws ContainerFullException, IOException {
-        String prefix = "SC-" + branchId + "-";
-        SharpsContainer sc = new SharpsContainer(String.format("%s%02d", prefix, nextContainerNumber(prefix)), capacity, 0, "ACTIVE", "-");
-        addAndSave(sc);
-        return sc;
+    // ---- one ACTIVE bin per type, chosen by the system (spec 5.4) ----
+
+    private String prefixOf(boolean sharps) { return (sharps ? "SC-" : "PC-") + branchId + "-"; }
+
+    private String nextId(boolean sharps) {
+        return String.format("%s%02d", prefixOf(sharps), nextContainerNumber(prefixOf(sharps)));
     }
 
-    public PenBodyContainer createNewPenBodyContainer(int capacity) throws ContainerFullException, IOException {
-        String prefix = "PC-" + branchId + "-";
-        PenBodyContainer pbc = new PenBodyContainer(String.format("%s%02d", prefix, nextContainerNumber(prefix)), capacity, 0, "ACTIVE", "-", penBodyStream);
-        addAndSave(pbc);
-        return pbc;
+    private CollectionContainer newBin(boolean sharps, String id, int capacity) {
+        return sharps ? new SharpsContainer(id, capacity, 0, "ACTIVE", "-")
+                      : new PenBodyContainer(id, capacity, 0, "ACTIVE", "-", penBodyStream);
     }
 
-    /** Adds and saves; if the save fails the container is taken out again. */
-    private void addAndSave(CollectionContainer c) throws ContainerFullException, IOException {
-        addContainer(c);
+    private int activeCount(boolean sharps) {
+        int n = 0;
+        for (int i = 0; i < containerCount; i++)
+            if (containers[i] != null && (containers[i] instanceof SharpsContainer) == sharps && "ACTIVE".equalsIgnoreCase(containers[i].getStatus())) n++;
+        return n;
+    }
+
+    /** The ACTIVE bin of that type (the first, if an old file has several), or null. */
+    private CollectionContainer activeOf(boolean sharps) {
+        for (int i = 0; i < containerCount; i++) {
+            CollectionContainer c = containers[i];
+            if (c != null && (c instanceof SharpsContainer) == sharps && "ACTIVE".equalsIgnoreCase(c.getStatus())) return c;
+        }
+        return null;
+    }
+
+    /** Capacity for a new bin: copied from the latest bin of that type, else from the config. */
+    private int capacityFor(boolean sharps) {
+        int best = -1, cap = 0;
+        for (int i = 0; i < containerCount; i++) {
+            if ((containers[i] instanceof SharpsContainer) != sharps || containers[i].getCapacity() <= 0) continue;
+            int num = suffixOf(containers[i].getContainerId(), prefixOf(sharps));
+            if (num >= best) { best = num; cap = containers[i].getCapacity(); }
+        }
+        if (best >= 0) return cap;
+        return sharps ? sharpsCapacity : penBodyCapacity;
+    }
+
+    /** State of the container list, to put back when a save or an add fails. */
+    private static class Snap {
+        int n; int[] count; String[] status, sealed;
+    }
+
+    private Snap snapshot() {
+        Snap s = new Snap();
+        s.n = containerCount;
+        s.count = new int[s.n]; s.status = new String[s.n]; s.sealed = new String[s.n];
+        for (int i = 0; i < s.n; i++) {
+            s.count[i] = containers[i].currentCount; s.status[i] = containers[i].status; s.sealed[i] = containers[i].sealedDate;
+        }
+        return s;
+    }
+
+    private void restore(Snap s) {
+        while (containerCount > s.n) containers[--containerCount] = null;
+        for (int i = 0; i < s.n; i++) {
+            containers[i].currentCount = s.count[i]; containers[i].status = s.status[i]; containers[i].sealedDate = s.sealed[i];
+        }
+    }
+
+    /**
+     * Decides, without changing anything, which bin each record goes to. A record is never split;
+     * records of one visit may land in different bins. When a record does not fit in the ACTIVE bin
+     * the plan seals it (with date) and opens a replacement of the same type and capacity.
+     * Only a record bigger than a whole empty bin throws ContainerFullException.
+     * New bin ids are the ones the bins will really get.
+     */
+    public VisitPlan planVisit(BuiltRecord[] records, String date) throws ContainerFullException {
+        int n = records.length;
+        String[] sIds = new String[n], pIds = new String[n];
+        VisitPlan.Replacement[] reps = new VisitPlan.Replacement[2 * n];
+        int repCount = 0;
+        for (int t = 0; t < 2; t++) {
+            boolean sharps = t == 0;
+            CollectionContainer act = activeOf(sharps);
+            String curId = act != null ? act.getContainerId() : null;
+            int cap = act != null && act.getCapacity() > 0 ? act.getCapacity() : capacityFor(sharps);
+            int room = act != null && act.getCapacity() > 0 ? Math.max(0, cap - act.getCurrentCount()) : 0; // a bin with capacity 0 holds nothing
+            int next = nextContainerNumber(prefixOf(sharps));
+            for (int i = 0; i < n; i++) {
+                int items = sharps ? records[i].sharpsItems() : records[i].penBodyItems();
+                if (items <= 0) continue;
+                if (items > cap) throw new ContainerFullException(curId != null ? curId : prefixOf(sharps) + "new", cap, 0);
+                if (curId == null || items > room) {
+                    String newId = String.format("%s%02d", prefixOf(sharps), next++);
+                    reps[repCount++] = new VisitPlan.Replacement(sharps, curId, newId, cap);
+                    curId = newId;
+                    room = cap;
+                }
+                (sharps ? sIds : pIds)[i] = curId;
+                room -= items;
+            }
+        }
+        if (containerCount + repCount > MAX_CONTAINERS) throw new ContainerFullException("containers", MAX_CONTAINERS);
+        VisitPlan.Replacement[] used = new VisitPlan.Replacement[repCount];
+        for (int i = 0; i < repCount; i++) used[i] = reps[i];
+        return new VisitPlan(date, records, sIds, pIds, used);
+    }
+
+    /** True if id is an ACTIVE bin now or a bin the plan itself opens. */
+    private boolean isCurrent(VisitPlan plan, String id) {
+        CollectionContainer c = findContainer(id);
+        if (c != null) return "ACTIVE".equalsIgnoreCase(c.getStatus());
+        for (int i = 0; i < plan.replacements.length; i++) if (plan.replacements[i].newId.equals(id)) return true;
+        return false;
+    }
+
+    /**
+     * Carries out a plan in memory only: seals and replaces the bins, then adds each record's items.
+     * No save. If it fails, memory is put back exactly as it was.
+     */
+    public void applyPlan(VisitPlan plan) throws ContainerFullException {
+        // the plan must still match memory (nothing is changed before this passes)
+        for (int i = 0; i < plan.replacements.length; i++) {
+            VisitPlan.Replacement r = plan.replacements[i];
+            if (findContainer(r.newId) != null) throw new IllegalStateException("The plan is out of date: " + r.newId + " already exists.");
+            if (r.oldId != null && !isCurrent(plan, r.oldId)) throw new IllegalStateException("The plan is out of date: " + r.oldId + " is not ACTIVE.");
+        }
+        for (int i = 0; i < plan.records.length; i++) {
+            if (plan.sharpsIds[i] != null && !isCurrent(plan, plan.sharpsIds[i])) throw new IllegalStateException("The plan is out of date: " + plan.sharpsIds[i] + " is not ACTIVE.");
+            if (plan.penBodyIds[i] != null && !isCurrent(plan, plan.penBodyIds[i])) throw new IllegalStateException("The plan is out of date: " + plan.penBodyIds[i] + " is not ACTIVE.");
+        }
+        Snap snap = snapshot();
         try {
-            saveContainers();
-        } catch (IOException e) {
-            containers[--containerCount] = null;
+            // open the new bins, deposit while the old ones are still ACTIVE, then seal the old ones
+            for (int i = 0; i < plan.replacements.length; i++) {
+                VisitPlan.Replacement r = plan.replacements[i];
+                addContainer(newBin(r.sharps, r.newId, r.capacity));
+            }
+            for (int i = 0; i < plan.records.length; i++) {
+                if (plan.sharpsIds[i] != null) findContainer(plan.sharpsIds[i]).addItem(plan.records[i].sharpsItems());
+                if (plan.penBodyIds[i] != null) findContainer(plan.penBodyIds[i]).addItem(plan.records[i].penBodyItems());
+            }
+            for (int i = 0; i < plan.replacements.length; i++) {
+                if (plan.replacements[i].oldId != null) findContainer(plan.replacements[i].oldId).seal(plan.date);
+            }
+        } catch (ContainerFullException | RuntimeException e) {
+            restore(snap);
             throw e;
         }
+    }
+
+    /**
+     * Manual seal (ACTIVE to SEALED) of a non-empty bin with the given date, then opens the
+     * replacement ACTIVE bin of the same type and capacity. Saves; if it cannot save, memory is
+     * put back. Returns the new ACTIVE bin.
+     */
+    public CollectionContainer sealContainer(String id, String date) throws ValidationException, ContainerFullException, IOException {
+        CollectionContainer c = findContainer(id);
+        if (c == null) throw new ValidationException("Container " + id + " not found.");
+        if (!"ACTIVE".equalsIgnoreCase(c.getStatus())) throw new ValidationException("Container " + id + " is already " + c.getStatus() + ".");
+        if (c.getCurrentCount() == 0) throw new ValidationException("Container " + id + " is empty, so there is nothing to seal.");
+        Snap snap = snapshot();
+        try {
+            boolean sharps = c instanceof SharpsContainer;
+            c.seal(date);
+            CollectionContainer fresh = activeOf(sharps);
+            if (fresh == null) {
+                fresh = newBin(sharps, nextId(sharps), c.getCapacity());
+                addContainer(fresh);
+            }
+            saveContainers();
+            return fresh;
+        } catch (ContainerFullException | IOException | RuntimeException e) {
+            restore(snap);
+            throw e;
+        }
+    }
+
+    /** Text for the dashboard when an ACTIVE bin is 80% full or more (spec P1: 80-99 nearly full, 100 full); "" if none. */
+    public String fillWarning() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < containerCount; i++) {
+            CollectionContainer c = containers[i];
+            if (c == null || !"ACTIVE".equalsIgnoreCase(c.getStatus())) continue;
+            double pct = c.getFillPercentage();
+            if (pct < 80) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(c instanceof SharpsContainer ? "Sharps bin " : "Pen-body bin ").append(c.getContainerId())
+              .append(pct >= 100 ? " is full (" : " is nearly full (").append(c.getCurrentCount()).append('/').append(c.getCapacity()).append(").");
+        }
+        return sb.toString();
     }
 
     // =========================================================================

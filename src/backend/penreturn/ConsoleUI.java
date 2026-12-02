@@ -349,65 +349,32 @@ public class ConsoleUI {
     }
 
     private SharpsContainer handleSharpsContainerFull(int count) {
-        renderer.printWarning("Active Sharps container is full or cannot accept " + count + " items.");
-        System.out.println("  1. Switch to another existing ACTIVE Sharps container");
-        System.out.println("  2. Create and deploy a new Sharps container");
-        System.out.println("  0. Cancel intake");
-
-        int opt = reader.readInt("Choice > ", 0, 2);
-        if (opt == 1) {
-            for (int i = 0; i < app.getContainerCount(); i++) {
-                CollectionContainer c = app.getContainers()[i];
-                if (c instanceof SharpsContainer && "ACTIVE".equalsIgnoreCase(c.getStatus()) && c.canAccept(count)) {
-                    renderer.printSuccess("Switched to container " + c.getContainerId());
-                    return (SharpsContainer) c;
-                }
-            }
-            renderer.printError("No other active Sharps container has sufficient capacity.");
-            return handleSharpsContainerFull(count);
-        } else if (opt == 2) {
-            int cap = reader.readInt("Enter capacity for new Sharps container (e.g. 50, 100): ", 20, 500);
-            try {
-                SharpsContainer sc = app.createNewSharpsContainer(cap);
-                renderer.printSuccess("Created new active Sharps container: " + sc.getContainerId());
-                return sc;
-            } catch (ContainerFullException | IOException e) {
-                renderer.printError("Could not create the container: " + e.getMessage());
-                return null;
-            }
-        }
-        return null;
+        return (SharpsContainer) replaceFullContainer(true, count);
     }
 
     private PenBodyContainer handlePenBodyContainerFull(int count) {
-        renderer.printWarning("Active Pen-Body container is full or cannot accept " + count + " items.");
-        System.out.println("  1. Switch to another existing ACTIVE Pen-Body container");
-        System.out.println("  2. Create and deploy a new Pen-Body container");
-        System.out.println("  0. Cancel intake");
+        return (PenBodyContainer) replaceFullContainer(false, count);
+    }
 
-        int opt = reader.readInt("Choice > ", 0, 2);
-        if (opt == 1) {
-            for (int i = 0; i < app.getContainerCount(); i++) {
+    /** The ACTIVE bin cannot take count items: with a yes, seal it and use the system's replacement (spec 5.4). */
+    private CollectionContainer replaceFullContainer(boolean sharps, int count) {
+        String name = sharps ? "Sharps" : "Pen-Body";
+        renderer.printWarning("Active " + name + " container is full or cannot accept " + count + " items.");
+        if (!reader.readYesNo("Seal it and open the replacement " + name + " container? (Y/N): ")) return null;
+        try {
+            CollectionContainer old = null;
+            for (int i = 0; i < app.getContainerCount() && old == null; i++) {
                 CollectionContainer c = app.getContainers()[i];
-                if (c instanceof PenBodyContainer && "ACTIVE".equalsIgnoreCase(c.getStatus()) && c.canAccept(count)) {
-                    renderer.printSuccess("Switched to container " + c.getContainerId());
-                    return (PenBodyContainer) c;
-                }
+                if ((c instanceof SharpsContainer) == sharps && "ACTIVE".equalsIgnoreCase(c.getStatus())) old = c;
             }
-            renderer.printError("No other active Pen-Body container has sufficient capacity.");
-            return handlePenBodyContainerFull(count);
-        } else if (opt == 2) {
-            int cap = reader.readInt("Enter capacity for new Pen-Body container (e.g. 100, 200): ", 20, 1000);
-            try {
-                PenBodyContainer pbc = app.createNewPenBodyContainer(cap);
-                renderer.printSuccess("Created new active Pen-Body container: " + pbc.getContainerId());
-                return pbc;
-            } catch (ContainerFullException | IOException e) {
-                renderer.printError("Could not create the container: " + e.getMessage());
-                return null;
-            }
+            if (old == null) return null;
+            CollectionContainer fresh = app.sealContainer(old.getContainerId(), LocalDate.now().toString());
+            renderer.printSuccess("Sealed " + old.getContainerId() + ". New active container: " + fresh.getContainerId());
+            return fresh.canAccept(count) ? fresh : null;
+        } catch (ValidationException | ContainerFullException | IOException e) {
+            renderer.printError("Could not open the replacement container: " + e.getMessage());
+            return null;
         }
-        return null;
     }
 
     private void runDedicatedCounselling(Staff staff) {
@@ -463,15 +430,11 @@ public class ConsoleUI {
         boolean confirm = reader.readYesNo("Confirm sealing container " + id + " (Current fill: " + c.getCurrentCount() + "/" + c.getCapacity() + ")? (Y/N): ");
         if (confirm) {
             String today = LocalDate.now().toString();
-            String oldDate = c.getSealedDate(), oldStatus = c.getStatus();
-            c.seal(today);
             try {
-                app.saveContainers();
-                renderer.printSuccess("Container " + id + " successfully SEALED on " + today + ". Ready for courier pickup.");
-            } catch (IOException e) {
-                c.setStatus(oldStatus);
-                c.setSealedDate(oldDate);
-                renderer.printError("Could not save, so the container was not sealed: " + e.getMessage());
+                CollectionContainer fresh = app.sealContainer(id, today);
+                renderer.printSuccess("Container " + id + " successfully SEALED on " + today + ". Ready for courier pickup. New active container: " + fresh.getContainerId());
+            } catch (ValidationException | ContainerFullException | IOException e) {
+                renderer.printError("The container was not sealed: " + e.getMessage());
             }
         }
         reader.readLine("\nPress Enter to continue...");
@@ -511,7 +474,7 @@ public class ConsoleUI {
         while (active) {
             renderer.renderHeader(app.getBranchId(), manager.getName(), manager.getRole());
             String[] options = new String[]{
-                "1. Manage Containers (View Dashboard / Add New / Seal)",
+                "1. Manage Containers (View Dashboard / Seal)",
                 "2. Record Contractor Pickup & Generate Manifest",
                 "3. Export Monthly Reconciliation Audit Report",
                 "4. Export Branch Consolidation File",
@@ -547,25 +510,10 @@ public class ConsoleUI {
 
     private void manageContainersManager() {
         renderer.renderContainerDashboard(app.getContainers(), app.getContainerCount());
-        System.out.println("\nOptions: [1] Deploy New Container  [2] Seal Active Container  [0] Back");
-        int opt = reader.readInt("Choice > ", 0, 2);
-        if (opt == 1) {
-            String type = reader.readChoice("Select Type [SHARPS / PENBODY]: ", new String[]{"SHARPS", "PENBODY"});
-            int cap = reader.readInt("Enter Unit Capacity (20-1000): ", 20, 1000);
-            try {
-                if ("SHARPS".equalsIgnoreCase(type)) {
-                    SharpsContainer sc = app.createNewSharpsContainer(cap);
-                    renderer.printSuccess("Deployed new container: " + sc.getContainerId());
-                } else {
-                    PenBodyContainer pbc = app.createNewPenBodyContainer(cap);
-                    renderer.printSuccess("Deployed new container: " + pbc.getContainerId());
-                }
-            } catch (ContainerFullException | IOException e) {
-                renderer.printError("Could not deploy the container: " + e.getMessage());
-            }
-        } else if (opt == 2) {
-            sealContainerForPickup();
-        }
+        String warn = app.fillWarning();
+        if (!warn.isEmpty()) renderer.printWarning(warn);
+        System.out.println("\nOptions: [1] Seal Active Container  [0] Back");
+        if (reader.readInt("Choice > ", 0, 1) == 1) sealContainerForPickup();
     }
 
     private void recordContractorPickup(PharmacyManager manager) {

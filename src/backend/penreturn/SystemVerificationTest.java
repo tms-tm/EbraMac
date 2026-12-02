@@ -510,7 +510,9 @@ public class SystemVerificationTest {
             catch (ContainerFullException e) { check(e.getMessage().contains("full"), "pickups message"); }
             try { app.addIncident(new IncidentRecord("I", "d", "s", "t", "s", "n")); check(false, "full incidents must refuse"); }
             catch (ContainerFullException e) { check(e.getMessage().contains("full"), "incidents message"); }
-            try { app.createNewSharpsContainer(50); check(false, "full containers must refuse"); }
+            // a visit that would need one more bin is refused by the plan (the sharps bin has no room)
+            app.findContainer("SC-B101-01").addItem(150);
+            try { app.planVisit(new BuiltRecord[] { new BuiltRecord("OTHER", "PARTIAL", "UNKNOWN", "PREVENTABLE", 1, 1, false, "RECYCLED", null) }, "2026-11-20"); check(false, "full containers must refuse"); }
             catch (ContainerFullException e) { check(e.getMessage().contains("full"), "containers message"); }
             check(app.getReturnCount() == PenReturnApp.MAX_RETURNS && app.getPickupCount() == PenReturnApp.MAX_PICKUPS
                     && app.getIncidentCount() == PenReturnApp.MAX_INCIDENTS && app.getContainerCount() == PenReturnApp.MAX_CONTAINERS,
@@ -555,13 +557,13 @@ public class SystemVerificationTest {
             writeLines(new File(dir13, "pickups.txt"), new PickupRecord("B101-MAN-0001", "SC-B101-01", "SHARPS", "2026-11-20", "Co", "S101", 1).toPipeString(),
                     new PickupRecord("B101-MAN-0003", "SC-B101-01", "SHARPS", "2026-11-20", "Co", "S101", 1).toPipeString());
             writeLines(new File(dir13, "incidents.txt"), new IncidentRecord("B101-INC-0002", "2026-11-20", "B101-RET-0001", "NEEDLE_ATTACHED", "S101", "n").toPipeString());
-            writeLines(new File(dir13, "containers.txt"), "SC-B101-01|SHARPS|100|0|ACTIVE|-", "SC-B101-03|SHARPS|100|0|ACTIVE|-", "PC-B101-02|PENBODY|200|0|ACTIVE|-");
+            writeLines(new File(dir13, "containers.txt"), "SC-B101-01|SHARPS|100|0|SEALED|2026-11-01", "SC-B101-03|SHARPS|100|1|ACTIVE|-", "PC-B101-02|PENBODY|200|1|ACTIVE|-");
             PenReturnApp app = new PenReturnApp(new FileManager(dir13.getAbsolutePath()));
             check(app.getReturnCount() == 2 && app.generateSlipId().equals("B101-RET-0005"), "slip id after RET-0001 and RET-0004 is 0005, was " + app.generateSlipId());
             check(app.generateManifestId().equals("B101-MAN-0004"), "manifest id is 0004, was " + app.generateManifestId());
             check(app.generateIncidentId().equals("B101-INC-0003"), "incident id is 0003, was " + app.generateIncidentId());
-            check(app.createNewSharpsContainer(50).getContainerId().equals("SC-B101-04"), "sharps container id is 04");
-            check(app.createNewPenBodyContainer(50).getContainerId().equals("PC-B101-03"), "pen-body container id is 03");
+            check(app.sealContainer("SC-B101-03", "2026-11-20").getContainerId().equals("SC-B101-04"), "sharps container id is 04");
+            check(app.sealContainer("PC-B101-02", "2026-11-20").getContainerId().equals("PC-B101-03"), "pen-body container id is 03");
             System.out.println("  --> [PASS] Slip, manifest, incident and container ids all continue after the highest number.");
             passed++;
         } catch (Throwable t) {
@@ -605,13 +607,15 @@ public class SystemVerificationTest {
             catch (java.io.IOException e) { /* expected */ }
             check(app.getPickupCount() == pc && app.findContainer("SC-B101-01").getStatus().equals(status), "pickup and container status restored");
 
-            // a new container that cannot be saved is taken out again
+            // a seal whose replacement cannot be saved is undone completely
             int cc = app.getContainerCount();
+            CollectionContainer live = app.findContainer("SC-B101-01");
+            int liveCount = live.getCurrentCount();
             File cf = new File(dir14, "containers.txt");
             check(cf.delete() && cf.mkdir() && new File(cf, "keep.txt").createNewFile(), "set up unwritable containers.txt");
-            try { app.createNewSharpsContainer(50); check(false, "container save must throw"); }
+            try { app.sealContainer("SC-B101-01", "2026-11-21"); check(false, "container save must throw"); }
             catch (java.io.IOException e) { /* expected */ }
-            check(app.getContainerCount() == cc, "container list restored");
+            check(app.getContainerCount() == cc && live.getStatus().equals("ACTIVE") && live.getSealedDate().equals("-") && live.getCurrentCount() == liveCount, "container list restored");
 
             // the AI log is written the same way and throws too
             File al = new File(dir14, "ai_log.txt");
@@ -779,6 +783,174 @@ public class SystemVerificationTest {
             failed++;
         }
 
+        // SCENARIO 18: CONTAINERS (spec 5.4)
+        System.out.println("\n[TEST SCENARIO 18] Containers: one ACTIVE bin per type, plan, replacement, capacity...");
+        File dir18 = null;
+        try {
+            // capacity below 100 (or not a number): warning and the default
+            dir18 = java.nio.file.Files.createTempDirectory("penreturn-bins").toFile();
+            FileManager fm = new FileManager(dir18.getAbsolutePath());
+            fm.putConfig("SHARPS_CAPACITY", "50");
+            fm.putConfig("PENBODY_CAPACITY", "abc");
+            PenReturnApp app = new PenReturnApp(fm);
+            check(app.findContainer("SC-B101-01").getCapacity() == 150 && app.findContainer("PC-B101-01").getCapacity() == 100, "defaults 150/100 used");
+            String w = String.join("\n", fm.getWarnings());
+            check(w.contains("SHARPS_CAPACITY") && w.contains("PENBODY_CAPACITY"), "a warning for each bad capacity");
+            rmTree(dir18);
+
+            // exactly full stays ACTIVE; the next item replaces the bin and copies its capacity
+            dir18 = java.nio.file.Files.createTempDirectory("penreturn-bins").toFile();
+            fm = new FileManager(dir18.getAbsolutePath());
+            fm.putConfig("SHARPS_CAPACITY", "120");
+            fm.putConfig("PENBODY_CAPACITY", "100");
+            app = new PenReturnApp(fm);
+            check(app.getContainerCount() == 2 && app.findContainer("SC-B101-01").getCapacity() == 120, "configured capacity on the first bin");
+            VisitPlan p = app.planVisit(new BuiltRecord[] { rec(120, 0, false) }, "2026-11-20");
+            check(!p.needsReplacement() && "SC-B101-01".equals(p.sharpsIds[0]) && p.penBodyIds[0] == null, "a record that exactly fills fits");
+            app.applyPlan(p);
+            check(app.findContainer("SC-B101-01").getStatus().equals("ACTIVE") && app.findContainer("SC-B101-01").getCurrentCount() == 120, "exactly full stays ACTIVE");
+            check(app.fillWarning().contains("SC-B101-01") && app.fillWarning().contains("full"), "fill warning for a full bin");
+            fm.putConfig("SHARPS_CAPACITY", "200"); // only the first bin uses the config
+            p = app.planVisit(new BuiltRecord[] { rec(1, 0, false) }, "2026-11-21");
+            check(p.replacements.length == 1 && p.replacements[0].oldId.equals("SC-B101-01") && p.replacements[0].newId.equals("SC-B101-02")
+                    && p.replacements[0].capacity == 120 && p.sharpsIds[0].equals("SC-B101-02"), "next item plans a same-capacity replacement");
+
+            // planVisit changes nothing, in memory or in files
+            String before = new String(java.nio.file.Files.readAllBytes(new File(dir18, "containers.txt").toPath()));
+            int n0 = app.getContainerCount(), c0 = app.findContainer("SC-B101-01").getCurrentCount();
+            app.planVisit(new BuiltRecord[] { rec(5, 0, false), rec(9, 3, false) }, "2026-11-21");
+            check(app.getContainerCount() == n0 && app.findContainer("SC-B101-01").getCurrentCount() == c0
+                    && app.findContainer("SC-B101-01").getStatus().equals("ACTIVE"), "planVisit does not change memory");
+            // applyPlan seals the old bin with the date and adds the items, but does not save
+            app.applyPlan(p);
+            check(app.findContainer("SC-B101-01").getStatus().equals("SEALED") && app.findContainer("SC-B101-01").getSealedDate().equals("2026-11-21")
+                    && app.findContainer("SC-B101-02").getStatus().equals("ACTIVE") && app.findContainer("SC-B101-02").getCurrentCount() == 1, "applyPlan seals, opens, deposits");
+            check(before.equals(new String(java.nio.file.Files.readAllBytes(new File(dir18, "containers.txt").toPath()))), "applyPlan does not save");
+
+            // a record is never split; one visit can use two bins; pen bodies are planned the same way
+            app.findContainer("SC-B101-02").addItem(99);   // 100 of 120
+            app.findContainer("PC-B101-01").addItem(90);   // 90 of 100
+            p = app.planVisit(new BuiltRecord[] { rec(15, 0, false), rec(15, 4, false), rec(5, 0, false), rec(0, 20, false) }, "2026-11-22");
+            check(p.sharpsIds[0].equals("SC-B101-02") && p.sharpsIds[1].equals("SC-B101-03") && p.sharpsIds[2].equals("SC-B101-03") && p.sharpsIds[3] == null,
+                    "sharps: record 2 does not fit in the 5 left and moves whole to the new bin");
+            check(p.penBodyIds[0] == null && p.penBodyIds[1].equals("PC-B101-01") && p.penBodyIds[3].equals("PC-B101-02"), "pen bodies: 4 fit, 20 go whole to a new bin");
+            check(p.replacements.length == 2 && p.replacements[0].sharps && !p.replacements[1].sharps, "both replacements are reported");
+            // attached record: all items go to sharps, none to pen bodies
+            p = app.planVisit(new BuiltRecord[] { rec(3, 3, true) }, "2026-11-22");
+            check(p.sharpsIds[0] != null && p.penBodyIds[0] == null, "attached uses sharps only");
+
+            // only a record bigger than an empty bin is refused
+            try { app.planVisit(new BuiltRecord[] { rec(121, 0, false) }, "2026-11-22"); check(false, "oversized record must be refused"); }
+            catch (ContainerFullException e) { /* expected */ }
+            try { app.planVisit(new BuiltRecord[] { rec(0, 101, false) }, "2026-11-22"); check(false, "oversized pen-body record must be refused"); }
+            catch (ContainerFullException e) { /* expected */ }
+            app.planVisit(new BuiltRecord[] { rec(120, 0, false) }, "2026-11-22"); // exactly a whole bin is fine
+
+            // manual seal: dated, replacement of the same type and capacity, saved
+            CollectionContainer fresh = app.sealContainer("PC-B101-01", "2026-11-23");
+            check(fresh.getContainerId().equals("PC-B101-02") && fresh.getStatus().equals("ACTIVE") && fresh.getCapacity() == 100 && fresh instanceof PenBodyContainer, "manual seal opens the replacement");
+            check(app.findContainer("PC-B101-01").getStatus().equals("SEALED") && app.findContainer("PC-B101-01").getSealedDate().equals("2026-11-23"), "sealed with the date");
+            int[] cnt = new int[1];
+            new FileManager(dir18.getAbsolutePath()).loadContainers(cnt);
+            check(cnt[0] == app.getContainerCount(), "the seal was saved");
+            try { app.sealContainer("PC-B101-01", "2026-11-23"); check(false, "sealing a sealed bin must be refused"); } catch (ValidationException e) { /* expected */ }
+            try { app.sealContainer("PC-B101-02", "2026-11-23"); check(false, "sealing an empty bin must be refused"); } catch (ValidationException e) { /* expected */ }
+            rmTree(dir18);
+
+            // a missing ACTIVE bin is created on load; ids = highest + 1; capacity copied from the latest bin
+            dir18 = java.nio.file.Files.createTempDirectory("penreturn-bins").toFile();
+            writeLines(new File(dir18, "containers.txt"), "SC-B101-01|SHARPS|150|40|SEALED|2026-11-01", "SC-B101-05|SHARPS|130|10|COLLECTED|2026-11-02",
+                    "PC-B101-02|PENBODY|100|5|ACTIVE|-");
+            app = new PenReturnApp(new FileManager(dir18.getAbsolutePath()));
+            CollectionContainer s = app.findContainer("SC-B101-06");
+            check(s != null && s.getStatus().equals("ACTIVE") && s.getCapacity() == 130 && s instanceof SharpsContainer, "missing sharps bin recreated as 06 with the latest capacity");
+            check(app.getContainerCount() == 4, "three old bins plus the new sharps bin, no extra pen-body bin: " + app.getContainerCount());
+            new FileManager(dir18.getAbsolutePath()).loadContainers(cnt);
+            check(cnt[0] == 4, "recreated bin was saved");
+            // provisional ids equal the real ones, also for two replacements in one plan
+            p = app.planVisit(new BuiltRecord[] { rec(130, 0, false), rec(130, 0, false), rec(130, 0, false) }, "2026-11-24");
+            check(p.sharpsIds[0].equals("SC-B101-06") && p.sharpsIds[1].equals("SC-B101-07") && p.sharpsIds[2].equals("SC-B101-08") && p.replacements.length == 2, "plan ids continue after the highest number");
+            app.applyPlan(p);
+            check(app.findContainer("SC-B101-08") != null && app.findContainer("SC-B101-08").getCurrentCount() == 130
+                    && app.findContainer("SC-B101-07").getStatus().equals("SEALED"), "applied bins carry the planned ids");
+            System.out.println("  --> [PASS] One ACTIVE bin per type, whole records, planned replacements, capacity rules and manual seal hold.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 18 failed: " + t);
+            failed++;
+        } finally {
+            rmTree(dir18);
+        }
+
+        // SCENARIO 19: STALE PLANS, ROLLBACK, RELOAD AND ODD FILES
+        System.out.println("\n[TEST SCENARIO 19] Plans: stale plan refused, rollback, reload adds nothing, odd bins...");
+        File dir19 = null;
+        try {
+            dir19 = java.nio.file.Files.createTempDirectory("penreturn-plan").toFile();
+            FileManager fm19 = new FileManager(dir19.getAbsolutePath());
+            fm19.putConfig("SHARPS_CAPACITY", "150");
+            fm19.putConfig("PENBODY_CAPACITY", "100");
+            PenReturnApp app = new PenReturnApp(fm19);
+            byte[] bytes = java.nio.file.Files.readAllBytes(new File(dir19, "containers.txt").toPath());
+            new PenReturnApp(new FileManager(dir19.getAbsolutePath()));
+            check(java.util.Arrays.equals(bytes, java.nio.file.Files.readAllBytes(new File(dir19, "containers.txt").toPath())), "a second load leaves containers.txt unchanged");
+            check(new PenReturnApp(new FileManager(dir19.getAbsolutePath())).getContainerCount() == 2, "a second load adds no bin");
+
+            // a plan applied twice: the second time it is stale and changes nothing
+            VisitPlan p = app.planVisit(new BuiltRecord[] { rec(150, 0, false), rec(10, 0, false) }, "2026-11-20");
+            app.applyPlan(p);
+            int n = app.getContainerCount();
+            int cnt = app.findContainer("SC-B101-02").getCurrentCount();
+            try { app.applyPlan(p); check(false, "stale plan must be refused"); } catch (IllegalStateException e) { /* expected */ }
+            check(app.getContainerCount() == n && app.findContainer("SC-B101-02").getCurrentCount() == cnt
+                    && app.findContainer("SC-B101-01").getStatus().equals("SEALED"), "a refused stale plan changes nothing");
+
+            // an unknown target is refused before anything changes
+            VisitPlan bad = new VisitPlan("2026-11-20", new BuiltRecord[] { rec(1, 0, false) }, new String[] { "NOPE" }, new String[1], new VisitPlan.Replacement[0]);
+            try { app.applyPlan(bad); check(false, "unknown target must be refused"); } catch (IllegalStateException e) { /* expected */ }
+            check(app.getContainerCount() == n && app.findContainer("SC-B101-02").getCurrentCount() == cnt, "unknown target changes nothing");
+
+            // a plan that no longer fits the bin list is rolled back
+            p = app.planVisit(new BuiltRecord[] { rec(150, 0, false) }, "2026-11-21"); // SC-02 holds 10, so this needs SC-03
+            check(p.replacements.length == 1, "plan needs one more bin");
+            while (app.getContainerCount() < PenReturnApp.MAX_CONTAINERS) app.addContainer(new PenBodyContainer("PC-X-" + app.getContainerCount(), 10, 0, "SEALED"));
+            try { app.applyPlan(p); check(false, "no room for the new bin"); } catch (ContainerFullException e) { /* expected */ }
+            check(app.getContainerCount() == PenReturnApp.MAX_CONTAINERS && app.findContainer("SC-B101-03") == null
+                    && app.findContainer("SC-B101-02").getStatus().equals("ACTIVE") && app.findContainer("SC-B101-02").getCurrentCount() == cnt, "failed apply put memory back");
+            rmTree(dir19);
+
+            // two ACTIVE bins of one type: a warning, no repair
+            dir19 = java.nio.file.Files.createTempDirectory("penreturn-plan").toFile();
+            writeLines(new File(dir19, "containers.txt"), "SC-B101-01|SHARPS|150|0|ACTIVE|-", "SC-B101-02|SHARPS|150|0|ACTIVE|-", "PC-B101-01|PENBODY|100|0|ACTIVE|-");
+            FileManager fm2 = new FileManager(dir19.getAbsolutePath());
+            app = new PenReturnApp(fm2);
+            check(String.join("\n", fm2.getWarnings()).contains("more than one ACTIVE sharps") && app.getContainerCount() == 3, "two ACTIVE bins: warning, nothing changed");
+            rmTree(dir19);
+
+            // a bin with capacity 0 still plans: the capacity comes from the other bins or the config
+            dir19 = java.nio.file.Files.createTempDirectory("penreturn-plan").toFile();
+            writeLines(new File(dir19, "containers.txt"), "SC-B101-01|SHARPS|0|0|ACTIVE|-", "PC-B101-01|PENBODY|100|0|ACTIVE|-");
+            fm2 = new FileManager(dir19.getAbsolutePath());
+            fm2.putConfig("SHARPS_CAPACITY", "150");
+            app = new PenReturnApp(fm2);
+            p = app.planVisit(new BuiltRecord[] { rec(5, 0, false) }, "2026-11-20");
+            check(p.replacements.length == 1 && p.replacements[0].capacity == 150 && p.sharpsIds[0].equals("SC-B101-02"), "zero-capacity bin is replaced using the config capacity");
+            rmTree(dir19);
+
+            // capacity of a replacement comes from the highest-numbered bin, not the last in the file
+            dir19 = java.nio.file.Files.createTempDirectory("penreturn-plan").toFile();
+            writeLines(new File(dir19, "containers.txt"), "SC-B101-09|SHARPS|130|0|SEALED|2026-11-01", "SC-B101-02|SHARPS|140|0|SEALED|2026-11-01", "PC-B101-01|PENBODY|100|0|ACTIVE|-");
+            app = new PenReturnApp(new FileManager(dir19.getAbsolutePath()));
+            check(app.findContainer("SC-B101-10") != null && app.findContainer("SC-B101-10").getCapacity() == 130, "new bin copies the highest-numbered bin's capacity");
+            System.out.println("  --> [PASS] Stale plans are refused, failed applies roll back, reloads are stable, odd bins are handled.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 19 failed: " + t);
+            failed++;
+        } finally {
+            rmTree(dir19);
+        }
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");
@@ -793,6 +965,10 @@ public class SystemVerificationTest {
             checkFailures++;
             throw new AssertionError(what);
         }
+    }
+
+    private static BuiltRecord rec(int needles, int pens, boolean attached) {
+        return new BuiltRecord("OTHER", "PARTIAL", "UNKNOWN", "PREVENTABLE", needles, pens, attached, "RECYCLED", attached ? "NEEDLE_ATTACHED" : null);
     }
 
     private static ReturnRecord sampleReturn(String slipId) {

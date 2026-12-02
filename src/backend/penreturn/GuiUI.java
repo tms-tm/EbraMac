@@ -651,18 +651,7 @@ public class GuiUI {
             SharpsContainer s = app.getActiveSharpsContainer(units);
             if (s != null) return s;
         } catch (ContainerFullException ignored) { }
-        for (int i = 0; i < app.getContainerCount(); i++) {
-            CollectionContainer c = app.getContainers()[i];
-            if (c instanceof SharpsContainer && "ACTIVE".equalsIgnoreCase(c.getStatus()) && c.canAccept(units)) return (SharpsContainer) c;
-        }
-        if (JOptionPane.showConfirmDialog(frame, "No sharps container has room for " + units + " item(s).\nOpen a new sharps container (capacity 100)?",
-                "Sharps container full", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return null;
-        try {
-            return app.createNewSharpsContainer(Math.max(100, units));
-        } catch (ContainerFullException | java.io.IOException e) {
-            fail("Could not open a new container: " + e.getMessage());
-            return null;
-        }
+        return (SharpsContainer) replaceFull(true, units);
     }
 
     private PenBodyContainer pickPenBody(int units) {
@@ -670,16 +659,25 @@ public class GuiUI {
             PenBodyContainer p = app.getActivePenBodyContainer(units);
             if (p != null) return p;
         } catch (ContainerFullException ignored) { }
-        for (int i = 0; i < app.getContainerCount(); i++) {
+        return (PenBodyContainer) replaceFull(false, units);
+    }
+
+    /** The ACTIVE bin cannot take the items: on OK, seal it and use the system's replacement (spec 5.4). */
+    private CollectionContainer replaceFull(boolean sharps, int units) {
+        String name = sharps ? "sharps" : "pen-body";
+        CollectionContainer old = null;
+        for (int i = 0; i < app.getContainerCount() && old == null; i++) {
             CollectionContainer c = app.getContainers()[i];
-            if (c instanceof PenBodyContainer && "ACTIVE".equalsIgnoreCase(c.getStatus()) && c.canAccept(units)) return (PenBodyContainer) c;
+            if ((c instanceof SharpsContainer) == sharps && "ACTIVE".equalsIgnoreCase(c.getStatus())) old = c;
         }
-        if (JOptionPane.showConfirmDialog(frame, "No pen-body container has room for " + units + " pen(s).\nOpen a new pen-body container (capacity 200)?",
-                "Pen-body container full", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return null;
+        if (old == null) return null;
+        if (JOptionPane.showConfirmDialog(frame, "The " + name + " container has no room for " + units + " item(s).\nSeal " + old.getContainerId()
+                + " and open its replacement?", "Container full", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return null;
         try {
-            return app.createNewPenBodyContainer(Math.max(200, units));
-        } catch (ContainerFullException | java.io.IOException e) {
-            fail("Could not open a new container: " + e.getMessage());
+            CollectionContainer fresh = app.sealContainer(old.getContainerId(), LocalDate.now().toString());
+            return fresh.canAccept(units) ? fresh : null;
+        } catch (ValidationException | ContainerFullException | java.io.IOException e) {
+            fail("Could not open the replacement container: " + e.getMessage());
             return null;
         }
     }
@@ -709,14 +707,10 @@ public class GuiUI {
                 seal.addActionListener(e -> {
                     if (JOptionPane.showConfirmDialog(frame, "Seal " + c.getContainerId() + " (" + c.getCurrentCount() + "/" + c.getCapacity()
                             + ")? It will stop taking new items.", "Seal container", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
-                        String oldDate = c.getSealedDate(), oldStatus = c.getStatus();
-                        c.seal(LocalDate.now().toString());
                         try {
-                            app.saveContainers();
-                        } catch (java.io.IOException ex) {
-                            c.setStatus(oldStatus);
-                            c.setSealedDate(oldDate);
-                            fail("Could not save, so the container was not sealed: " + ex.getMessage());
+                            app.sealContainer(c.getContainerId(), LocalDate.now().toString());
+                        } catch (ValidationException | ContainerFullException | java.io.IOException ex) {
+                            fail("The container was not sealed: " + ex.getMessage());
                             return;
                         }
                         show("containers");
@@ -738,33 +732,7 @@ public class GuiUI {
         JPanel holder = new JPanel(new BorderLayout());
         holder.setOpaque(false);
         holder.add(grid, BorderLayout.NORTH);
-        if (isManager()) {
-            JButton add = Ui.primary("New container");
-            add.addActionListener(e -> newContainer());
-            return page("Containers", "Fill level of each bin. Seal a bin when it is full.", Ui.scroll(holder), add);
-        }
         return page("Containers", "Fill level of each bin. Seal a bin when it is full.", Ui.scroll(holder));
-    }
-
-    private void newContainer() {
-        Ui.Choice type = new Ui.Choice(new String[]{"S", "P"}, new String[]{"Sharps", "Pen bodies"});
-        type.setValue("S");
-        JSpinner cap = Ui.number(100, 20, 1000);
-        JPanel p = Ui.stack(12);
-        Ui.add(p, Ui.labelled("Type", type));
-        Ui.add(p, Ui.labelled("Capacity", cap));
-        if (JOptionPane.showConfirmDialog(frame, p, "New container", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
-                != JOptionPane.OK_OPTION) return;
-        int c = (Integer) cap.getValue();
-        String id;
-        try {
-            id = "S".equals(type.getValue()) ? app.createNewSharpsContainer(c).getContainerId() : app.createNewPenBodyContainer(c).getContainerId();
-        } catch (ContainerFullException | java.io.IOException ex) {
-            fail("Could not open a new container: " + ex.getMessage());
-            return;
-        }
-        show("containers");
-        toast("Opened " + id);
     }
 
     private void recordPickup(CollectionContainer c) {
