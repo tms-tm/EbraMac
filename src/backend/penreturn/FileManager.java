@@ -20,6 +20,7 @@ import java.nio.file.Path;
 public class FileManager {
     private final String dataDir;
     private final String reportsDir;
+    private final String importsDir; // export files from other branches (spec 5.9)
     private final String configFile;
 
     // Config stored in parallel plain arrays (no HashMap/Map)
@@ -40,6 +41,8 @@ public class FileManager {
         new File(d).mkdirs();
         this.dataDir = d;
         this.reportsDir = d;
+        this.importsDir = d + "imports" + File.separator;
+        new File(importsDir).mkdirs();
         this.configFile = d + "config.txt";
         loadConfig();
     }
@@ -65,6 +68,8 @@ public class FileManager {
             repDir.mkdirs();
         }
         this.reportsDir = "reports" + File.separator;
+        new File("imports").mkdirs();
+        this.importsDir = "imports" + File.separator;
 
         // Detect config file location
         if (new File("config.txt").exists()) {
@@ -116,7 +121,6 @@ public class FileManager {
             putConfig("API_URL", "https://api.ilmu.ai/v1/chat/completions");
             putConfig("MODEL", "ilmu-glm-5.3");
             putConfig("BRANCH_ID", "B101");
-            putConfig("COST_PER_PEN", "18.50");
             putConfig("PENBODY_STREAM", "PHARMACEUTICAL_PLASTIC_RECYCLING");
             putConfig("MAX_STORAGE_DAYS", "30");
             putConfig("FRONTEND", "WEB");
@@ -732,207 +736,150 @@ public class FileManager {
     }
 
     // =========================================================================
-    // CONSOLIDATION EXPORT / IMPORT
+    // REPORT FILES, MONTH EXPORT AND CONSOLIDATION INPUT (spec 5.8, 5.9)
     // =========================================================================
 
+    /** Largest import file read, so a huge file cannot exhaust memory. */
+    static final int MAX_IMPORT_BYTES = 1024 * 1024;
+
     /**
-     * Exports records for a specific branch and month into reports/ folder.
-     * Line 1 format: BRANCH|MONTH|RECORD_COUNT
+     * Saves a file into the reports folder and returns its path. An existing file is only replaced when
+     * overwrite is true; otherwise a ValidationException with code "exists" is thrown so the UI can ask.
      */
-    public String exportConsolidation(String targetMonth, ReturnRecord[] records, int totalRecords,
-                                      String branchId) throws IOException {
-        String safeMonth = targetMonth.replace("-", "");
-        String filename = "export_" + branchId + "_" + safeMonth + ".txt";
-        String targetPath = reportsDir + filename;
-        exportConsolidation(targetMonth, records, totalRecords, branchId, targetPath);
-        return targetPath;
+    public String saveReport(String fileName, String text, boolean overwrite) throws ValidationException, IOException {
+        File f = new File(reportsDir + fileName);
+        if (!overwrite && f.exists()) throw new ValidationException("exists", f.getPath() + " already exists.");
+        new File(reportsDir).mkdirs();
+        writeTextAtomic(f.getPath(), text);
+        return f.getPath();
     }
 
-    public void exportConsolidation(String targetMonth, ReturnRecord[] records, int totalRecords,
-                                    String branchId, String targetPath) throws IOException {
-        int matchingCount = 0;
+    /** Export text for one month: BRANCH|MONTH|RECORD_COUNT, then the 15-field lines, voided included. */
+    public static String exportText(String month, ReturnRecord[] records, int totalRecords, String branchId) {
+        StringBuilder lines = new StringBuilder();
+        int count = 0;
         for (int i = 0; i < totalRecords; i++) {
-            if (records[i] == null) continue;
-            if ("ALL".equalsIgnoreCase(targetMonth) || records[i].getDate().startsWith(targetMonth)) {
-                matchingCount++;
-            }
+            if (records[i] == null || !records[i].getDate().startsWith(month + "-")) continue;
+            lines.append(records[i].toPipeString()).append(System.lineSeparator());
+            count++;
         }
-
-        StringBuilder sb = new StringBuilder(branchId + "|" + targetMonth + "|" + matchingCount + System.lineSeparator());
-        for (int i = 0; i < totalRecords; i++) {
-            ReturnRecord r = records[i];
-            if (r == null) continue;
-            if ("ALL".equalsIgnoreCase(targetMonth) || r.getDate().startsWith(targetMonth)) {
-                sb.append(r.toPipeString()).append(System.lineSeparator());
-            }
-        }
-        writeTextAtomic(targetPath, sb.toString());
+        return branchId + "|" + month + "|" + count + System.lineSeparator() + lines;
     }
 
-    public static class ConsolidationImportResult {
-        public ReturnRecord[] importedRecords;
-        public int importedCount;
-        public int skippedMalformedCount;
-        public int skippedDuplicateCount;
-        public String originBranch;
-        public String targetMonth;
-        public int declaredCount;
-        public String[] errorLog;
-        public int errorCount;
+    /** Writes reports/export_<branch>_<month>.txt; see saveReport for overwrite. */
+    public String exportConsolidation(String month, ReturnRecord[] records, int totalRecords, String branchId,
+                                      boolean overwrite) throws ValidationException, IOException {
+        return saveReport("export_" + branchId + "_" + month + ".txt", exportText(month, records, totalRecords, branchId), overwrite);
     }
 
-    /**
-     * Imports an external branch export file, validating header, line counts, field counts,
-     * and skipping duplicates against existing local returns.
-     */
-    public ConsolidationImportResult importConsolidation(String sourcePath, ReturnRecord[] existingReturns, int existingCount) throws IOException {
-        File f = new File(sourcePath);
-        if (!f.exists()) {
-            throw new IOException("Consolidation file not found: " + sourcePath);
+    public String getImportsDir() { return importsDir; }
+
+    /** Names of the plain files in the imports folder, sorted. */
+    public String[] importFileNames() {
+        File[] all = new File(importsDir).listFiles();
+        String[] names = new String[all == null ? 0 : all.length];
+        int n = 0;
+        for (int i = 0; all != null && i < all.length; i++)
+            if (Files.isRegularFile(all[i].toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) names[n++] = all[i].getName();
+        names = java.util.Arrays.copyOf(names, n);
+        java.util.Arrays.sort(names);
+        return names;
+    }
+
+    /** One import file: either rejected (with the reason) or its branch, valid records and skipped lines. */
+    public static class ImportFile {
+        final String name;
+        String rejected; // null when the file is usable
+        String branch;
+        int declared;
+        int dataLines;
+        final ReturnRecord[] records = new ReturnRecord[ConsolidatedReport.MAX_RECORDS];
+        int count;
+        int skippedCount;
+        final StringBuilder skipped = new StringBuilder(); // one "line n skipped: reason" per line
+
+        ImportFile(String name) { this.name = name; }
+
+        private ImportFile reject(String why) {
+            rejected = why;
+            return this;
         }
+    }
 
-        ConsolidationImportResult result = new ConsolidationImportResult();
-        result.importedRecords = new ReturnRecord[20];
-        result.errorLog = new String[20];
-
-        try (BufferedReader br = new BufferedReader(new FileReader(f))) {
-            String header = br.readLine();
-            if (header == null) {
-                throw new IOException("Empty consolidation export file.");
+    /** Reads one export file; only a plain file directly inside the imports folder is opened. Never writes. */
+    public ImportFile readImport(String name, String month) {
+        ImportFile out = new ImportFile(name == null ? "" : name);
+        if (name == null || name.isEmpty() || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf(':') >= 0
+                || name.equals(".") || name.equals("..")) return out.reject("not a plain file name in the imports folder");
+        byte[] data;
+        try {
+            Path p = new File(importsDir, name).toPath();
+            if (!Files.isRegularFile(p, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return out.reject("not a plain file in the imports folder");
+            try (java.io.InputStream in = Files.newInputStream(p)) {
+                data = in.readNBytes(MAX_IMPORT_BYTES + 1);
             }
-            String[] headerParts = splitPipe(header);
-            if (headerParts.length < 3) {
-                throw new IOException("Invalid consolidation header (expected BRANCH|MONTH|RECORD_COUNT): " + header);
-            }
-
-            result.originBranch = headerParts[0].trim();
-            result.targetMonth = headerParts[1].trim();
-            try {
-                result.declaredCount = Integer.parseInt(headerParts[2].trim());
-            } catch (NumberFormatException e) {
-                throw new IOException("Header RECORD_COUNT is not an integer: " + headerParts[2]);
-            }
-
-            String line;
-            int lineIndex = 1;
-            int actualDataLines = 0;
-
-            while ((line = br.readLine()) != null) {
-                lineIndex++;
-                line = line.trim();
-                if (line.isEmpty()) continue;
-                actualDataLines++;
-
-                String[] parts = splitPipe(line);
-                if (parts.length < 14) {
-                    result.skippedMalformedCount++;
-                    addImportError(result, "Line " + lineIndex + ": Insufficient fields (" + parts.length + ")");
-                    continue;
-                }
-
-                try {
-                    String slipId = parts[0].trim();
-                    String date = parts[1].trim();
-                    String staffId = parts[2].trim();
-                    String reason = parts[3].trim();
-                    String condition = parts[4].trim();
-                    String expiry = parts[5].trim();
-                    String wastageCategory;
-                    int needles;
-                    int pens;
-                    boolean attached;
-                    String sharpsId;
-                    String penBodyId;
-                    boolean counselled;
-                    String action;
-                    boolean aiUsed;
-
-                    if (parts.length >= 15) {
-                        wastageCategory = parts[6].trim();
-                        needles = Integer.parseInt(parts[7].trim());
-                        pens = Integer.parseInt(parts[8].trim());
-                        attached = parts[9].trim().equalsIgnoreCase("Y");
-                        sharpsId = parts[10].trim();
-                        penBodyId = parts[11].trim();
-                        counselled = parts[12].trim().equalsIgnoreCase("Y");
-                        action = parts[13].trim();
-                        aiUsed = parts[14].trim().equalsIgnoreCase("Y");
-                    } else {
-                        wastageCategory = ReturnRecord.computeWastageCategory(condition, expiry);
-                        needles = Integer.parseInt(parts[6].trim());
-                        pens = Integer.parseInt(parts[7].trim());
-                        attached = parts[8].trim().equalsIgnoreCase("Y");
-                        sharpsId = parts[9].trim();
-                        penBodyId = parts[10].trim();
-                        counselled = parts[11].trim().equalsIgnoreCase("Y");
-                        action = parts[12].trim();
-                        aiUsed = parts[13].trim().equalsIgnoreCase("Y");
-                    }
-
-                    // Check for duplicate slipId in existing returns or imported list
-                    boolean duplicate = false;
-                    for (int k = 0; k < existingCount; k++) {
-                        if (existingReturns[k] != null && existingReturns[k].getSlipId().equalsIgnoreCase(slipId)) {
-                            duplicate = true;
-                            break;
-                        }
-                    }
-                    if (!duplicate) {
-                        for (int k = 0; k < result.importedCount; k++) {
-                            if (result.importedRecords[k].getSlipId().equalsIgnoreCase(slipId)) {
-                                duplicate = true;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (duplicate) {
-                        result.skippedDuplicateCount++;
-                        addImportError(result, "Line " + lineIndex + ": Duplicate Slip ID ignored (" + slipId + ")");
-                        continue;
-                    }
-
-                    ReturnRecord rec = new ReturnRecord(slipId, date, staffId, reason, condition, expiry,
-                            wastageCategory, needles, pens, attached, sharpsId, penBodyId, counselled, action, aiUsed);
-
-                    if (result.importedCount == result.importedRecords.length) {
-                        ReturnRecord[] next = new ReturnRecord[result.importedRecords.length * 2];
-                        for (int i = 0; i < result.importedRecords.length; i++) next[i] = result.importedRecords[i];
-                        result.importedRecords = next;
-                    }
-                    result.importedRecords[result.importedCount++] = rec;
-
-                } catch (Exception ex) {
-                    result.skippedMalformedCount++;
-                    addImportError(result, "Line " + lineIndex + ": Parse failure: " + ex.getMessage());
-                }
-            }
-
-            if (actualDataLines != result.declaredCount) {
-                addImportError(result, "Header count mismatch: declared " + result.declaredCount + ", found " + actualDataLines);
-            }
+        } catch (IOException | java.nio.file.InvalidPathException e) {
+            return out.reject("it could not be read");
         }
+        if (data.length > MAX_IMPORT_BYTES) return out.reject("it is larger than " + MAX_IMPORT_BYTES / 1024 + " KB");
+        String text = new String(data, StandardCharsets.UTF_8);
+        if (text.startsWith("\uFEFF")) text = text.substring(1);
+        String[] lines = text.split("\r?\n");
 
-        return result;
-    }
+        String[] head = splitPipe(lines.length == 0 ? "" : lines[0].trim());
+        if (head.length != 3 || !head[0].matches("[A-Za-z0-9_-]{1,20}") || !head[1].matches("\\d{4}-\\d{2}")
+                || !head[2].matches("\\d{1,6}")) return out.reject("bad header (expected BRANCH|MONTH|RECORD_COUNT)");
+        if (!head[1].equals(month)) return out.reject("wrong month (" + head[1] + ", expected " + month + ")");
+        out.branch = head[0];
+        out.declared = Integer.parseInt(head[2]);
 
-    private void addImportError(ConsolidationImportResult res, String err) {
-        if (res.errorCount == res.errorLog.length) {
-            String[] next = new String[res.errorLog.length * 2];
-            for (int i = 0; i < res.errorLog.length; i++) next[i] = res.errorLog[i];
-            res.errorLog = next;
+        for (int i = 1; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) continue;
+            if (++out.dataLines > ConsolidatedReport.MAX_RECORDS)
+                return out.reject("it holds more than " + ConsolidatedReport.MAX_RECORDS + " records");
+            String[] p = splitPipe(line);
+            String why = importProblem(p, month);
+            if (why != null) {
+                out.skippedCount++;
+                out.skipped.append("    line ").append(i + 1).append(" skipped: ").append(why).append('\n');
+                continue;
+            }
+            out.records[out.count++] = new ReturnRecord(p[0], p[1], p[2], p[3], p[4], p[5], p[6],
+                    Integer.parseInt(p[7]), Integer.parseInt(p[8]), p[9].equals("Y"), p[10], p[11],
+                    p[12].equals("Y"), p[13], p[14].equals("Y"));
         }
-        res.errorLog[res.errorCount++] = err;
+        return out;
     }
 
-    /**
-     * Backward-compatible overload for test suite.
-     */
-    public ReturnRecord[] importConsolidation(String sourcePath, int[] outValidCount) throws IOException {
-        ConsolidationImportResult res = importConsolidation(sourcePath, new ReturnRecord[0], 0);
-        outValidCount[0] = res.importedCount;
-        return res.importedRecords;
+    /** Why a 15-field line cannot be counted, or null when it is good. */
+    private static String importProblem(String[] p, String month) {
+        if (p.length != 15) return "expected 15 fields, found " + p.length;
+        if (!p[0].matches("[A-Za-z0-9_-]{1,40}")) return "bad slip ID";
+        try { java.time.LocalDate.parse(p[1]); }
+        catch (java.time.format.DateTimeParseException e) { return "bad date"; }
+        if (!p[1].startsWith(month + "-")) return "date is outside " + month;
+        if (!isOne(p[3], PendingReturn.REASONS) && !p[3].equals("N/A")) return "unknown reason";
+        if (!isOne(p[4], PendingReturn.CONDITIONS) && !p[4].equals("N/A")) return "unknown condition";
+        if (!isOne(p[5], new String[]{"UNEXPIRED", "EXPIRED", "UNKNOWN", "N/A"})) return "unknown expiry status";
+        if (!isOne(p[6], MonthlyReport.Totals.CATEGORIES)) return "unknown wastage category";
+        // The category decides the cost estimate, so a hand-edited line may not choose its own.
+        boolean needleOnly = p[3].equals("N/A") && p[4].equals("N/A") && p[5].equals("N/A");
+        if (!p[6].equals(needleOnly ? "UNAVOIDABLE" : ReturnRecord.computeWastageCategory(p[4], p[5]))) {
+            return "wastage category does not match condition and expiry";
+        }
+        if (!p[7].matches("\\d{1,4}") || !p[8].matches("\\d{1,4}")) return "bad count";
+        if (!isFlag(p[9]) || !isFlag(p[12]) || !isFlag(p[14])) return "a Y/N field is not Y or N";
+        if (p[13].isEmpty()) return "missing action";
+        return null;
     }
+
+    private static boolean isOne(String s, String[] allowed) {
+        for (int i = 0; i < allowed.length; i++) if (allowed[i].equals(s)) return true;
+        return false;
+    }
+
+    private static boolean isFlag(String s) { return s.equals("Y") || s.equals("N"); }
 
     // =========================================================================
     // SYSTEM INTEGRITY (COUNTS FOR ADMIN AUDIT)
@@ -1253,6 +1200,5 @@ public class FileManager {
         }
     }
 
-    public String getDataDir() { return dataDir; }
     public String getReportsDir() { return reportsDir; }
 }

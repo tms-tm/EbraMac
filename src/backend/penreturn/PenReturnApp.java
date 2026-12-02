@@ -19,6 +19,7 @@ public class PenReturnApp {
     public static final int MAX_PICKUPS = 500;
     public static final int MAX_INCIDENTS = 1000;
     public static final int MAX_CONTAINERS = 200;
+    static final double DEFAULT_COST_PER_PEN = 18.50;
 
     private final FileManager fileManager;
     private final AIHelper aiHelper;
@@ -42,6 +43,7 @@ public class PenReturnApp {
     // Cached configuration
     private final String branchId;
     private final double costPerPen;
+    private final boolean costIsDefault;
     private final String penBodyStream;
     private final int maxStorageDays;
     private final int sharpsCapacity;
@@ -56,11 +58,13 @@ public class PenReturnApp {
         this.fileManager = fileManager;
 
         this.branchId = fileManager.getConfig("BRANCH_ID", "B101");
-        double parsedCost = 18.50;
+        double parsedCost = Double.NaN;
         try {
-            parsedCost = Double.parseDouble(fileManager.getConfig("COST_PER_PEN", "18.50"));
+            parsedCost = Double.parseDouble(fileManager.getConfig("COST_PER_PEN", "").trim());
         } catch (NumberFormatException ignored) {}
-        this.costPerPen = parsedCost;
+        this.costIsDefault = !(parsedCost > 0 && parsedCost <= 100000);
+        this.costPerPen = costIsDefault ? DEFAULT_COST_PER_PEN : parsedCost;
+        if (costIsDefault) fileManager.addWarning("COST_PER_PEN is missing or invalid; using the default " + MonthlyReport.Totals.rm(DEFAULT_COST_PER_PEN) + ".");
 
         this.penBodyStream = fileManager.getConfig("PENBODY_STREAM", "PHARMACEUTICAL_PLASTIC_RECYCLING");
         int parsedDays = 30;
@@ -872,16 +876,51 @@ public class PenReturnApp {
     // REPORT GENERATION
     // =========================================================================
 
-    public MonthlyReport generateMonthlyReport(String targetMonth) throws IOException {
-        String repId = "REP-M-" + branchId + "-" + (targetMonth.equals("ALL") ? "ALL" : targetMonth.replace("-", ""));
-        String genDate = LocalDate.now().toString();
+    /** The report month as YYYY-MM: blank means the current month; a bad or future month is refused. */
+    public static String reportMonth(String input, LocalDate today) throws ValidationException {
+        String s = input == null ? "" : input.trim();
+        String current = today.toString().substring(0, 7);
+        if (s.isEmpty()) return current;
+        if (!s.matches("\\d{4}-(0[1-9]|1[0-2])")) throw new ValidationException("Enter the month as YYYY-MM.");
+        if (s.compareTo(current) > 0) throw new ValidationException("That month is in the future.");
+        return s;
+    }
 
-        MonthlyReport report = new MonthlyReport(repId, genDate, branchId, returns, returnCount,
-                incidents, incidentCount, pickups, pickupCount, costPerPen, targetMonth);
+    /** Builds the monthly report (spec M6). Nothing is written: save it with the file manager's saveReport. */
+    public MonthlyReport monthlyReport(String month, LocalDate today) throws ValidationException {
+        String m = reportMonth(month, today);
+        if (!m.equals(today.toString().substring(0, 7)) && !hasData(m)) throw new ValidationException("No records for " + m + ".");
+        return new MonthlyReport("REP-M-" + branchId + "-" + m.replace("-", ""), today.toString(), branchId, m,
+                returns, returnCount, incidents, incidentCount, pickups, pickupCount, containers, containerCount,
+                costPerPen, costIsDefault);
+    }
 
-        String path = fileManager.getReportsDir() + repId + ".txt";
-        report.saveToFile(path);
-        return report;
+    private boolean hasData(String month) {
+        for (int i = 0; i < returnCount; i++) if (returns[i].getDate().startsWith(month)) return true;
+        for (int i = 0; i < incidentCount; i++) if (incidents[i].getDate().startsWith(month)) return true;
+        for (int i = 0; i < pickupCount; i++) if (pickups[i].getDate().startsWith(month)) return true;
+        return false;
+    }
+
+    /** The text of this branch's export file for one month. */
+    public String exportText(String month, LocalDate today) throws ValidationException {
+        return FileManager.exportText(reportMonth(month, today), returns, returnCount, branchId);
+    }
+
+    /** Writes the export file for one month and returns its path; code "exists" unless overwrite. */
+    public String exportMonth(String month, LocalDate today, boolean overwrite) throws ValidationException, IOException {
+        return fileManager.exportConsolidation(reportMonth(month, today), returns, returnCount, branchId, overwrite);
+    }
+
+    /** Consolidation report over the named files of the imports folder (spec M7). Changes no data and writes nothing. */
+    public ConsolidatedReport consolidationReport(String month, String[] fileNames, LocalDate today) throws ValidationException {
+        String m = reportMonth(month, today);
+        if (fileNames.length > ConsolidatedReport.MAX_FILES)
+            throw new ValidationException("Choose at most " + ConsolidatedReport.MAX_FILES + " import files.");
+        FileManager.ImportFile[] files = new FileManager.ImportFile[fileNames.length];
+        for (int i = 0; i < fileNames.length; i++) files[i] = fileManager.readImport(fileNames[i], m);
+        return new ConsolidatedReport("REP-C-" + branchId + "-" + m.replace("-", ""), today.toString(), branchId, m,
+                returns, returnCount, files, costPerPen, costIsDefault);
     }
 
     // =========================================================================
@@ -890,11 +929,6 @@ public class PenReturnApp {
 
     public void saveContainers() throws IOException {
         fileManager.saveContainers(containers, containerCount);
-    }
-
-    /** Takes back returns added after the first n (used when a merge could not be completed). */
-    public void discardReturnsAfter(int n) {
-        while (returnCount > n) returns[--returnCount] = null;
     }
 
     /** Saves all four data files together; throws if any write fails (the files are then unchanged). */
@@ -906,7 +940,6 @@ public class PenReturnApp {
     public FileManager getFileManager() { return fileManager; }
     public AIHelper getAiHelper() { return aiHelper; }
     public String getBranchId() { return branchId; }
-    public double getCostPerPen() { return costPerPen; }
     public String getPenBodyStream() { return penBodyStream; }
     public int getMaxStorageDays() { return maxStorageDays; }
     public Staff[] getStaffList() { return staffList; }

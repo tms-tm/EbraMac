@@ -1,109 +1,108 @@
 package penreturn;
 
 /**
- * Concrete report aggregating return metrics across multiple branches or regional networks.
- * Merges several branch export files into one unified audit statement with duplicate
- * detection, wastage breakdown, and financial loss calculations.
- *
- * ZERO checksum/hash dependencies.
- * Report footer explicitly notes non-reissue clinical policy.
+ * Consolidation report (spec 5.9, M7): this branch's month combined with up to 5 imported export
+ * files. Report only: nothing here touches local data. Each slip ID is counted once (this branch
+ * first, then the files in the order given). Totals follow the 5.8 rules.
  */
 public class ConsolidatedReport extends Report {
-    private final ReturnRecord[] returns;
-    private final int returnCount;
+    public static final int MAX_FILES = 5;
+    /** Spec 7: most imported records held at once. */
+    public static final int MAX_RECORDS = 1000;
+
+    private final String month;
     private final double costPerPen;
-    private final String sourceDescription;
-    private final int branchesConsolidated;
-    private final int duplicateSkippedCount;
+    private final boolean costIsDefault;
 
-    public ConsolidatedReport(String reportId, String generatedDate, String branchId,
-                              ReturnRecord[] returns, int returnCount,
-                              double costPerPen, String sourceDescription,
-                              int branchesConsolidated, int duplicateSkippedCount) {
+    private final String[] branches = new String[MAX_FILES + 1];
+    private final MonthlyReport.Totals[] totals = new MonthlyReport.Totals[MAX_FILES + 1];
+    private int branchCount = 0;
+    private final MonthlyReport.Totals overall = new MonthlyReport.Totals();
+    private final StringBuilder fileNotes = new StringBuilder();
+    private final String[] seen;
+    private int seenCount = 0;
+    private int importedCount = 0;
+    private int duplicates = 0;
+
+    ConsolidatedReport(String reportId, String generatedDate, String branchId, String month,
+                       ReturnRecord[] local, int localCount, FileManager.ImportFile[] files,
+                       double costPerPen, boolean costIsDefault) {
         super(reportId, generatedDate, branchId);
-        this.returns = returns;
-        this.returnCount = returnCount;
+        this.month = month;
         this.costPerPen = costPerPen;
-        this.sourceDescription = sourceDescription != null ? sourceDescription : "Regional Consolidation";
-        this.branchesConsolidated = branchesConsolidated;
-        this.duplicateSkippedCount = duplicateSkippedCount;
+        this.costIsDefault = costIsDefault;
+        this.seen = new String[localCount + MAX_RECORDS];
+
+        MonthlyReport.Totals own = branch(branchId);
+        for (int i = 0; i < localCount; i++)
+            if (local[i] != null && local[i].getDate().startsWith(month + "-")) count(local[i], own);
+        for (int i = 0; i < files.length; i++) include(files[i]);
     }
 
-    public ConsolidatedReport(String reportId, String generatedDate, String branchId,
-                              ReturnRecord[] returns, int returnCount,
-                              double costPerPen, String sourceDescription) {
-        this(reportId, generatedDate, branchId, returns, returnCount, costPerPen, sourceDescription, 1, 0);
+    private MonthlyReport.Totals branch(String name) {
+        branches[branchCount] = name;
+        return totals[branchCount++] = new MonthlyReport.Totals();
     }
+
+    /** False when the slip ID was already counted. */
+    private boolean count(ReturnRecord r, MonthlyReport.Totals t) {
+        for (int i = 0; i < seenCount; i++) if (seen[i].equalsIgnoreCase(r.getSlipId())) return false;
+        seen[seenCount++] = r.getSlipId();
+        t.add(r);
+        overall.add(r);
+        return true;
+    }
+
+    private void include(FileManager.ImportFile f) {
+        String why = f.rejected;
+        if (why == null && f.branch.equalsIgnoreCase(branchId)) why = "it is from this branch (" + branchId + ")";
+        for (int i = 1; why == null && i < branchCount; i++)
+            if (branches[i].equalsIgnoreCase(f.branch)) why = "branch " + f.branch + " was already imported";
+        if (why == null && importedCount + f.count > MAX_RECORDS)
+            why = "it would take the imported records past the limit of " + MAX_RECORDS;
+        if (why != null) {
+            fileNotes.append("  ").append(f.name).append(": REJECTED, ").append(why).append('\n');
+            return;
+        }
+        importedCount += f.count;
+        MonthlyReport.Totals t = branch(f.branch);
+        int repeated = 0;
+        StringBuilder dup = new StringBuilder();
+        for (int i = 0; i < f.count; i++) {
+            if (count(f.records[i], t)) continue;
+            repeated++;
+            dup.append("    duplicate slip ID counted once: ").append(f.records[i].getSlipId()).append('\n');
+        }
+        duplicates += repeated;
+        fileNotes.append("  ").append(f.name).append(": branch ").append(f.branch).append(", ").append(f.count - repeated)
+                .append(" records counted, ").append(f.skippedCount).append(" malformed, ").append(repeated).append(" duplicate\n");
+        if (f.dataLines != f.declared)
+            fileNotes.append("    WARNING: header count mismatch, declared ").append(f.declared).append(", found ").append(f.dataLines).append('\n');
+        fileNotes.append(f.skipped).append(dup);
+    }
+
+    public String getFileName() { return "consolidated_" + month + ".txt"; }
+    MonthlyReport.Totals getOverall() { return overall; }
+    int getBranchCount() { return branchCount; }
+    int getDuplicateCount() { return duplicates; }
 
     @Override
     public String generate() {
         StringBuilder sb = new StringBuilder();
-        sb.append("================================================================================\n");
-        sb.append("                 MULTI-BRANCH REGIONAL CONSOLIDATION REPORT                     \n");
-        sb.append("================================================================================\n");
-        sb.append(String.format("Report Reference: %-30s Generated: %s\n", reportId, generatedDate));
-        sb.append(String.format("Headquarters:     %-30s Source:    %s\n", branchId, sourceDescription));
-        sb.append(String.format("Branches Merged:  %-30d Skipped Duplicates: %d\n", branchesConsolidated, duplicateSkippedCount));
-        sb.append("--------------------------------------------------------------------------------\n\n");
-
-        int totalPens = 0;
-        int totalNeedles = 0;
-        int wasteUnavoidable = 0;
-        int wastePreventable = 0;
-        int wasteExpiredUnused = 0;
-        int wasteReview = 0;
-        int attachedBreaches = 0;
-        int counselledCount = 0;
-
-        int liveCount = 0;
-        for (int i = 0; i < returnCount; i++) {
-            ReturnRecord r = returns[i];
-            if (r == null || r.isVoided()) continue;
-            liveCount++;
-            totalPens += r.getPenBodyCount();
-            totalNeedles += r.getNeedleCount();
-            if (r.isNeedleAttached()) attachedBreaches++;
-            if (r.isCounselled()) counselledCount++;
-
-            String w = r.getWastageCategory();
-            if ("UNAVOIDABLE".equalsIgnoreCase(w)) {
-                wasteUnavoidable += r.getPenBodyCount();
-            } else if ("EXPIRED_UNUSED".equalsIgnoreCase(w)) {
-                wasteExpiredUnused += r.getPenBodyCount();
-            } else if (w.contains("REVIEW")) {
-                wasteReview += r.getPenBodyCount();
-            } else {
-                wastePreventable += r.getPenBodyCount();
-            }
+        sb.append("PENRETURN CONSOLIDATED REPORT ").append(month).append('\n');
+        sb.append("Prepared by branch: ").append(branchId).append("   Report: ").append(reportId).append("   Generated: ").append(generatedDate).append('\n');
+        sb.append(MonthlyReport.Totals.priceNote(costPerPen, costIsDefault));
+        sb.append("Report only: local data is not changed. Export files hold returns only, so incidents,\n");
+        sb.append("pickups and fill levels are not included.\n");
+        sb.append("\nIMPORT FILES\n").append(fileNotes.length() == 0 ? "  (none)\n" : fileNotes.toString());
+        sb.append("Duplicate slip IDs in total: ").append(duplicates).append('\n');
+        for (int i = 0; i < branchCount; i++) {
+            sb.append("\nBRANCH ").append(branches[i]).append(i == 0 ? " (this branch)" : "").append('\n');
+            totals[i].write(sb, costPerPen);
         }
-
-        int totalPreventablePens = wastePreventable + wasteReview;
-        double preventableRate = totalPens > 0 ? ((double) totalPreventablePens / totalPens) * 100.0 : 0.0;
-        double financialLoss = totalPreventablePens * costPerPen;
-
-        sb.append("1. REGIONAL LOGISTICS AGGREGATION:\n");
-        sb.append(String.format("   Total Consolidated Transactions:     %d\n", liveCount));
-        sb.append(String.format("   Total Pen Device Units Diverted:     %d\n", totalPens));
-        sb.append(String.format("   Total Needles & Sharps Secured:      %d\n", totalNeedles));
-        sb.append(String.format("   Needle-Attached Safety Incidents:    %d (Managed Under Safety Gate)\n", attachedBreaches));
-        sb.append(String.format("   Clinical Counselling Consultations:  %d\n\n", counselledCount));
-
-        sb.append("2. CONSOLIDATED WASTAGE CLASSIFICATION:\n");
-        sb.append(String.format("   - [UNAVOIDABLE]    (Empty finished pens):       %d units\n", wasteUnavoidable));
-        sb.append(String.format("   - [PREVENTABLE]    (Unexpired active returns):  %d units\n", wastePreventable));
-        sb.append(String.format("   - [EXPIRED_UNUSED] (Expired unconsumed supply): %d units\n", wasteExpiredUnused));
-        sb.append(String.format("   - [PREVENTABLE-REV](Missing expiry date):       %d units\n", wasteReview));
-        sb.append("   -------------------------------------------------------------\n");
-        sb.append(String.format("   Total Preventable Units:             %d units (%5.1f%% of volume)\n",
-                totalPreventablePens, preventableRate));
-        sb.append(String.format("   Estimated Cost of Preventable Waste: $%.2f\n", financialLoss));
-        sb.append(String.format("   * Note: Financial loss calculation assumes $%.2f/pen based on config.txt COST_PER_PEN.\n\n", costPerPen));
-
-        sb.append("================================================================================\n");
-        sb.append("CLINICAL REGULATORY NOTICE:\n");
-        sb.append("Returned insulin devices and medicinal products are NEVER reissued under\n");
-        sb.append("any circumstances. All returns are securely routed to destruction or recycling.\n");
-        sb.append("================================================================================\n");
+        sb.append("\nOVERALL (").append(branchCount).append(" branches)\n");
+        overall.write(sb, costPerPen);
+        sb.append("\nReturned products are never reissued.\n");
         return sb.toString();
     }
 }

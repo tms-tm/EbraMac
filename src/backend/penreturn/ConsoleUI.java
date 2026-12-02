@@ -1,6 +1,5 @@
 package penreturn;
 
-import java.io.File;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -489,9 +488,9 @@ public class ConsoleUI {
             String[] options = new String[]{
                 "1. Manage Containers (View Dashboard / Seal)",
                 "2. Record Contractor Pickup & Generate Manifest",
-                "3. Export Monthly Reconciliation Audit Report",
-                "4. Export Branch Consolidation File",
-                "5. Import & Merge External Branch Consolidation File",
+                "3. Monthly Report",
+                "4. Export Month for Consolidation",
+                "5. Consolidation Report (imported branch files)",
                 "6. Search Returns",
                 "7. Pickup History",
                 "0. Logout to Main Menu"
@@ -513,7 +512,7 @@ public class ConsoleUI {
                     exportBranchConsolidation();
                     break;
                 case 5:
-                    importBranchConsolidation();
+                    consolidationReport();
                     break;
                 case 6:
                     searchReturns(manager);
@@ -606,86 +605,89 @@ public class ConsoleUI {
         reader.readLine("\nPress Enter to continue...");
     }
 
-    private void exportMonthlyReport() {
-        renderer.renderSectionStep(1, 1, "Generate & Export Monthly Audit Report");
-        String month = reader.readDate("Enter Report Month (YYYY-MM) or press Enter for current");
-        String filterMonth = month.length() >= 7 ? month.substring(0, 7) : "ALL";
+    private String readMonth() {
+        return reader.readLine("Month YYYY-MM (Enter for the current month): ");
+    }
 
+    private void exportMonthlyReport() {
+        renderer.renderSectionStep(1, 1, "Monthly Report");
         try {
-            MonthlyReport rep = app.generateMonthlyReport(filterMonth);
-            renderer.printSuccess("Monthly report generated and saved in reports/ folder!");
-            System.out.println("\n" + rep.generate());
-            reader.readLine("Press Enter to continue...");
-        } catch (IOException e) {
-            renderer.printError("Failed to generate monthly report: " + e.getMessage());
+            MonthlyReport rep = app.monthlyReport(readMonth(), LocalDate.now());
+            String text = rep.generate();
+            System.out.println("\n" + text);
+            saveReportFile(rep.getFileName(), text);
+        } catch (ValidationException | RuntimeException e) {
+            renderer.printError("No report: " + e.getMessage());
         }
+        reader.readLine("Press Enter to continue...");
     }
 
     private void exportBranchConsolidation() {
-        renderer.renderSectionStep(1, 1, "Export Branch Consolidation File");
-        String month = reader.readDate("Enter Target Month (YYYY-MM) or Enter for ALL");
-        String targetMonth = month.length() >= 7 ? month.substring(0, 7) : "ALL";
-
+        renderer.renderSectionStep(1, 1, "Export Month for Consolidation");
         try {
-            String path = app.getFileManager().exportConsolidation(targetMonth, app.getReturns(), app.getReturnCount(), app.getBranchId());
-            renderer.printSuccess("Branch data exported successfully to: " + path);
-            reader.readLine("Press Enter to continue...");
-        } catch (IOException e) {
+            LocalDate today = LocalDate.now();
+            String month = PenReturnApp.reportMonth(readMonth(), today);
+            System.out.println("\n" + app.exportText(month, today));
+            try {
+                renderer.printSuccess("Exported to " + app.exportMonth(month, today, false));
+            } catch (ValidationException e) {
+                if (!"exists".equals(e.getCode())) throw e;
+                if (reader.readYesNo(e.getMessage() + " Overwrite it? (Y/N): "))
+                    renderer.printSuccess("Exported to " + app.exportMonth(month, today, true));
+                else renderer.printWarning("Not saved; the old file was kept.");
+            }
+        } catch (ValidationException | IOException | RuntimeException e) {
             renderer.printError("Export failed: " + e.getMessage());
         }
+        reader.readLine("Press Enter to continue...");
     }
 
-    private void importBranchConsolidation() {
-        renderer.renderSectionStep(1, 1, "Import & Merge External Branch Consolidation");
-        String defaultPath = "data" + File.separator + "branch_export_sample.txt";
-        String path = reader.readLine("Enter file path to import [Default: " + defaultPath + "]: ");
-        if (path.isEmpty()) path = defaultPath;
-
+    private void consolidationReport() {
+        renderer.renderSectionStep(1, 1, "Consolidation Report (local data is not changed)");
         try {
-            FileManager.ConsolidationImportResult res = app.getFileManager().importConsolidation(
-                    path, app.getReturns(), app.getReturnCount());
-
-            System.out.println("\n--- IMPORT INTEGRITY SUMMARY ---");
-            System.out.printf("  Origin Branch:         %s\n", res.originBranch);
-            System.out.printf("  Target Month:          %s\n", res.targetMonth);
-            System.out.printf("  Declared Line Count:   %d\n", res.declaredCount);
-            System.out.printf("  Valid Records Loaded:  %d\n", res.importedCount);
-            System.out.printf("  Malformed Rows Skipped:%d\n", res.skippedMalformedCount);
-            System.out.printf("  Duplicates Skipped:    %d\n", res.skippedDuplicateCount);
-
-            if (res.errorCount > 0) {
-                System.out.println("\nDiagnostic Error Summary:");
-                for (int i = 0; i < res.errorCount; i++) {
-                    renderer.printWarning("  " + res.errorLog[i]);
-                }
-            }
-
-            ConsolidatedReport rep = new ConsolidatedReport("CONSOL-" + System.currentTimeMillis() % 100000,
-                    LocalDate.now().toString(), app.getBranchId(), res.importedRecords, res.importedCount,
-                    app.getCostPerPen(), path, 1, res.skippedDuplicateCount);
-
-            System.out.println("\n" + rep.generate());
-
-            if (res.importedCount > 0) {
-                boolean merge = reader.readYesNo("Merge these " + res.importedCount + " imported records into local branch database? (Y/N): ");
-                if (merge) {
-                    int before = app.getReturnCount();
-                    try {
-                        for (int i = 0; i < res.importedCount; i++) {
-                            app.addReturn(res.importedRecords[i]);
-                        }
-                        app.saveAll();
-                        renderer.printSuccess("Consolidation merge completed! Total return ledger count: " + app.getReturnCount());
-                    } catch (ContainerFullException | IOException e) {
-                        app.discardReturnsAfter(before);
-                        renderer.printError("Merge failed, nothing was changed: " + e.getMessage());
+            LocalDate today = LocalDate.now();
+            String month = PenReturnApp.reportMonth(readMonth(), today);
+            String[] names = app.getFileManager().importFileNames();
+            System.out.println("  Import folder: " + app.getFileManager().getImportsDir());
+            if (names.length == 0) System.out.println("  (No files there; the report will cover this branch only)");
+            for (int i = 0; i < names.length; i++) System.out.println("  " + (i + 1) + ". " + names[i]);
+            String[] chosen = new String[0];
+            if (names.length > 0) {
+                String picked = reader.readLine("Numbers of up to 5 files, separated by commas (Enter for none): ");
+                if (!picked.isEmpty()) {
+                    String[] parts = picked.split(",");
+                    chosen = new String[parts.length];
+                    for (int i = 0; i < parts.length; i++) {
+                        int n = listNumber(parts[i], names.length);
+                        if (n == 0) throw new ValidationException("No file number \"" + parts[i].trim() + "\" in the list.");
+                        chosen[i] = names[n - 1];
                     }
                 }
             }
-            reader.readLine("Press Enter to continue...");
+            ConsolidatedReport rep = app.consolidationReport(month, chosen, today);
+            String text = rep.generate();
+            System.out.println("\n" + text);
+            saveReportFile(rep.getFileName(), text);
+        } catch (ValidationException | RuntimeException e) {
+            renderer.printError("No report: " + e.getMessage());
+        }
+        reader.readLine("Press Enter to continue...");
+    }
 
-        } catch (IOException e) {
-            renderer.printError("Import operation failed: " + e.getMessage());
+    /** Saves into the reports folder, asking before an existing file is replaced. */
+    private void saveReportFile(String fileName, String text) {
+        FileManager fm = app.getFileManager();
+        try {
+            try {
+                renderer.printSuccess("Saved to " + fm.saveReport(fileName, text, false));
+            } catch (ValidationException e) {
+                if (!"exists".equals(e.getCode())) throw e;
+                if (reader.readYesNo(e.getMessage() + " Overwrite it? (Y/N): "))
+                    renderer.printSuccess("Saved to " + fm.saveReport(fileName, text, true));
+                else renderer.printWarning("Not saved; the old file was kept.");
+            }
+        } catch (ValidationException | IOException e) {
+            renderer.printError("The report was not saved: " + e.getMessage());
         }
     }
 

@@ -105,24 +105,20 @@ public class SystemVerificationTest {
         System.out.println("\n[TEST SCENARIO 4] Malformed Data Line Reload Tolerance...");
         try {
             File dir4 = java.nio.file.Files.createTempDirectory("penreturn-import").toFile();
-            File tempTestFile = new File(dir4, "test_malformed_consolidation.txt");
-            try (PrintWriter pw = new PrintWriter(new FileWriter(tempTestFile))) {
-                pw.println("B999|2026-11|3");
-                pw.println("B999-RET-01|2026-11-01|S101|EXPIRED|EMPTY|EXPIRED|1|1|N|SC-01|PC-01|Y|RECYCLED|N");
-                pw.println("MALFORMED|DATA|ROW|MISSING_FIELDS");
-                pw.println("B999-RET-02|2026-11-02|S101|DOSE_CHANGE|PARTIAL|UNEXPIRED|2|2|N|SC-01|PC-01|N|RECYCLED|N");
-            }
-
             FileManager fm = new FileManager(dir4.getAbsolutePath());
-            int[] validCount = new int[1];
-            ReturnRecord[] imported = fm.importConsolidation(tempTestFile.getAbsolutePath(), validCount);
+            writeLines(new File(fm.getImportsDir(), "b999.txt"), "B999|2026-11|3",
+                    "B999-RET-01|2026-11-01|S101|EXPIRED|EMPTY|EXPIRED|UNAVOIDABLE|1|1|N|SC-01|PC-01|Y|RECYCLED|N",
+                    "MALFORMED|DATA|ROW|MISSING_FIELDS",
+                    "B999-RET-02|2026-11-02|S101|DOSE_CHANGE|PARTIAL|UNEXPIRED|PREVENTABLE|2|2|N|SC-01|PC-01|N|RECYCLED|N");
 
-            check(validCount[0] == 2, "Expected 2 valid records, got " + validCount[0]);
-            check(imported[0].getSlipId().equals("B999-RET-01"), "First record mismatch");
-            check(imported[1].getSlipId().equals("B999-RET-02"), "Second record mismatch");
+            FileManager.ImportFile in = fm.readImport("b999.txt", "2026-11");
+            check(in.rejected == null && in.count == 2, "Expected 2 valid records, got " + in.count);
+            check(in.records[0].getSlipId().equals("B999-RET-01"), "First record mismatch");
+            check(in.records[1].getSlipId().equals("B999-RET-02"), "Second record mismatch");
+            check(in.skippedCount == 1 && in.skipped.toString().contains("line 3 skipped: expected 15 fields"), "skipped line and reason");
 
             rmTree(dir4);
-            System.out.println("  --> [PASS] Malformed row safely skipped and reported without crash. Valid rows loaded: " + validCount[0]);
+            System.out.println("  --> [PASS] Malformed row safely skipped and reported without crash. Valid rows loaded: " + in.count);
             passed++;
         } catch (Throwable t) {
             System.out.println("  --> [FAIL] Scenario 4 failed: " + t.getMessage());
@@ -1236,9 +1232,8 @@ public class SystemVerificationTest {
             String kept = app.completeVisit(att1, ph, now, allTicks(), false, false, false, "kept note", null).records[0].getSlipId();
             app.voidReturn(gone, ph, "void cause", now);
             check(app.getIncidentCount() == 4 && IncidentRecord.countCounted(app.getIncidents(), app.getIncidentCount(), app.getReturns(), app.getReturnCount()) == 1, "only the live needle incident counts");
-            String rep = new MonthlyReport("R", day, "B101", app.getReturns(), app.getReturnCount(), app.getIncidents(), app.getIncidentCount(),
-                    app.getPickups(), app.getPickupCount(), 18.5, "ALL").generate();
-            check(rep.contains("kept note") && rep.contains(kept) && !rep.contains("gone note") && !rep.contains("void cause") && !rep.contains(gone), "report section 4 leaves out voided and VOID incidents");
+            String rep = app.monthlyReport(day.substring(0, 7), now).generate();
+            check(rep.contains("kept note") && rep.contains(kept) && !rep.contains("gone note") && !rep.contains("void cause") && !rep.contains(gone), "the report leaves out voided and VOID incidents");
             rmTree(dir21);
 
             // f) a COLLECTED bin refuses the void and nothing changes
@@ -1418,6 +1413,171 @@ public class SystemVerificationTest {
             rmTree(dir22);
         }
 
+        // SCENARIO 23: MONTHLY REPORT
+        System.out.println("\n[TEST SCENARIO 23] Monthly report: hand-computed totals, pricing, month checks, overwrite...");
+        File dir23 = null;
+        try {
+            java.time.LocalDate now = java.time.LocalDate.of(2026, 12, 2);
+            dir23 = java.nio.file.Files.createTempDirectory("penreturn-monthly").toFile();
+            writeLines(new File(dir23, "config.txt"), "BRANCH_ID=B101", "COST_PER_PEN=10.00");
+            writeLines(new File(dir23, "returns.txt"),
+                    row("B101-RET-0001", "2026-11-01", "NO_LONGER_NEEDED", "PARTIAL", "UNEXPIRED", "PREVENTABLE", 4, 3, "N", "Y", "X", "Y"),
+                    row("B101-RET-0002", "2026-11-02", "OTHER", "UNOPENED", "UNKNOWN", "PREVENTABLE (REVIEW)", 0, 2, "N", "Y", "X", "N"),
+                    row("B101-RET-0003", "2026-11-03", "SIDE_EFFECTS", "PARTIAL", "UNEXPIRED", "PREVENTABLE", 0, 5, "N", "N", "X", "N"),
+                    row("B101-RET-0004", "2026-11-04", "DOSE_CHANGE", "PARTIAL", "UNKNOWN", "PREVENTABLE (REVIEW)", 1, 1, "Y", "N", "X", "N"),
+                    row("B101-RET-0005", "2026-11-05", "OTHER", "EMPTY", "UNKNOWN", "UNAVOIDABLE", 0, 6, "N", "N", "X", "N"),
+                    row("B101-RET-0006", "2026-11-06", "EXPIRED", "PARTIAL", "EXPIRED", "EXPIRED_UNUSED", 0, 7, "N", "N", "X", "N"),
+                    row("B101-RET-0007", "2026-11-07", "N/A", "N/A", "N/A", "UNAVOIDABLE", 9, 0, "N", "N", "SHARPS_ONLY", "N"),
+                    row("B101-RET-0008", "2026-11-08", "OTHER", "PARTIAL", "UNEXPIRED", "PREVENTABLE", 50, 50, "N", "Y", "VOIDED", "Y"),
+                    row("B101-RET-0009", "2026-10-31", "OTHER", "PARTIAL", "UNEXPIRED", "PREVENTABLE", 8, 8, "N", "Y", "X", "Y"));
+            writeLines(new File(dir23, "incidents.txt"), "B101-INC-0001|2026-11-04|B101-RET-0004|NEEDLE_ATTACHED|S101|live",
+                    "B101-INC-0002|2026-11-08|B101-RET-0008|NEEDLE_ATTACHED|S101|gone", "B101-INC-0003|2026-11-09|B101-RET-0008|VOID|S101|cause",
+                    "B101-INC-0004|2026-10-31|B101-RET-0009|NEEDLE_ATTACHED|S101|october");
+            writeLines(new File(dir23, "pickups.txt"), "B101-MAN-0001|SC-B101-01|SHARPS|2026-11-20|Co|M101|30",
+                    "B101-MAN-0001|SC-B101-02|SHARPS|2026-11-20|Co|M101|12", "B101-MAN-0002|PC-B101-01|PENBODY|2026-10-01|Co|M101|99");
+            FileManager fm = new FileManager(dir23.getAbsolutePath());
+            PenReturnApp app = new PenReturnApp(fm);
+
+            MonthlyReport month = app.monthlyReport("2026-11", now);
+            String rep = month.generate();
+            // hand computed: 7 live records, 3+2+5+1+6+7 = 24 pens, loose needles 4+9 = 13 (the attached one is not loose)
+            String[] want = {"  Records: 7\n", "  Pens: 24\n", "  Loose needles: 13\n", "(left out of all totals): 1\n",
+                    "  Records with counselled=Y: 2\n", "  Records with aiUsed=Y: 1\n",
+                    "  UNAVOIDABLE: 2 records, 6 pens\n", "  PREVENTABLE: 2 records, 8 pens\n", "  EXPIRED_UNUSED: 1 records, 7 pens\n",
+                    "  PREVENTABLE (REVIEW): 2 records, 3 pens\n", "  SIDE_EFFECTS: 1 records, 5 pens\n", "  DOSE_CHANGE: 1 records, 1 pens\n",
+                    "  EXPIRED: 1 records, 7 pens\n", "  NO_LONGER_NEEDED: 1 records, 3 pens\n", "  OTHER: 2 records, 8 pens\n",
+                    "  N/A (needles only): 1 records, 0 pens\n", "  Preventable: 3 pens, RM 30.00\n", "  Needs review (unknown expiry): 2 pens, RM 20.00\n",
+                    "  Clinician-related (not priced): 6 pens\n", "Estimated total cost: RM 50.00 (estimate)", "NEEDLE-ATTACHED INCIDENTS: 1\n",
+                    "PICKUPS: 1 manifests, 42 items\n", "FILL LEVELS (as of report date 2026-12-02)", "SC-B101-01 | SHARPS"};
+            for (int i = 0; i < want.length; i++) check(rep.contains(want[i]), "monthly report lacks: " + want[i] + "\n" + rep);
+            check(!rep.contains("gone") && !rep.contains("october") && !rep.contains("WARNING") && !rep.contains("B101-MAN-0002"), "excluded items");
+
+            try { app.monthlyReport("2025-01", now); check(false, "a past month without data is refused"); }
+            catch (ValidationException e) { /* expected */ }
+            String empty = app.monthlyReport("", now.plusMonths(3)).generate();
+            check(empty.contains("  Records: 0\n") && empty.contains("  Pens: 0\n") && empty.contains("Estimated total cost: RM 0.00")
+                    && empty.contains("PICKUPS: 0 manifests, 0 items") && empty.contains("INCIDENTS: 0"), "empty month shows zeros");
+            check(app.monthlyReport("", now).getFileName().equals("monthly_2026-12.txt"), "blank is the current month");
+            String[] bad = {"2027-01", "ALL", "2026-13", "2026-1", "x"};
+            for (int i = 0; i < bad.length; i++) {
+                try { app.monthlyReport(bad[i], now); check(false, "must refuse month " + bad[i]); }
+                catch (ValidationException e) { /* expected */ }
+            }
+
+            check(!new File(dir23, "monthly_2026-11.txt").exists(), "building writes nothing");
+            fm.saveReport(month.getFileName(), "old", false);
+            try { fm.saveReport(month.getFileName(), rep, false); check(false, "overwrite needs confirmation"); }
+            catch (ValidationException e) { check(e.getCode().equals("exists"), "exists code"); }
+            check(new String(bytes(dir23, "monthly_2026-11.txt"), "UTF-8").equals("old"), "old file kept");
+            fm.saveReport(month.getFileName(), rep, true);
+            check(new String(bytes(dir23, "monthly_2026-11.txt"), "UTF-8").equals(rep), "confirmed overwrite");
+            File blocked = new File(dir23, "monthly_2026-09.txt");
+            check(blocked.mkdir() && new File(blocked, "keep.txt").createNewFile(), "set up unwritable target");
+            try { fm.saveReport("monthly_2026-09.txt", rep, true); check(false, "a failed write must throw"); }
+            catch (java.io.IOException e) { /* expected */ }
+
+            String[] costs = {"COST_PER_PEN=abc", "COST_PER_PEN=-1", "COST_PER_PEN=Infinity", "BRANCH_ID=B101"};
+            for (int i = 0; i < costs.length; i++) {
+                writeLines(new File(dir23, "config.txt"), costs[i]);
+                String d = new PenReturnApp(new FileManager(dir23.getAbsolutePath())).monthlyReport("2026-11", now).generate();
+                check(d.contains("WARNING: COST_PER_PEN") && d.contains("RM 18.50") && d.contains("Estimated total cost: RM 92.50"), "default cost for " + costs[i]);
+            }
+            System.out.println("  --> [PASS] Monthly numbers match the hand calculation; bad months and silent overwrites are refused.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 23 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            rmTree(dir23);
+        }
+
+        // SCENARIO 24: EXPORT AND CONSOLIDATION
+        System.out.println("\n[TEST SCENARIO 24] Export and consolidation: rejections, duplicates, local data untouched...");
+        File dir24 = null;
+        try {
+            java.time.LocalDate now = java.time.LocalDate.of(2026, 12, 2);
+            dir24 = java.nio.file.Files.createTempDirectory("penreturn-consol").toFile();
+            writeLines(new File(dir24, "config.txt"), "BRANCH_ID=B101", "COST_PER_PEN=10.00");
+            String mine = row("B101-RET-0001", "2026-11-01", "OTHER", "PARTIAL", "UNEXPIRED", "PREVENTABLE", 1, 2, "N", "Y", "X", "N");
+            String voided = row("B101-RET-0002", "2026-11-02", "OTHER", "PARTIAL", "UNEXPIRED", "PREVENTABLE", 0, 9, "N", "N", "VOIDED", "N");
+            writeLines(new File(dir24, "returns.txt"), mine, voided,
+                    row("B101-RET-0003", "2026-10-02", "OTHER", "PARTIAL", "UNEXPIRED", "PREVENTABLE", 0, 4, "N", "N", "X", "N"));
+            FileManager fm = new FileManager(dir24.getAbsolutePath());
+            PenReturnApp app = new PenReturnApp(fm);
+
+            String path = app.exportMonth("2026-11", now, false);
+            check(new File(path).getName().equals("export_B101_2026-11.txt"), "export name: " + path);
+            String[] out = new String(bytes(dir24, "export_B101_2026-11.txt"), "UTF-8").split("\r?\n");
+            check(out.length == 3 && out[0].equals("B101|2026-11|2") && out[1].equals(mine) && out[2].equals(voided), "export header and lines, voided included");
+            try { app.exportMonth("2026-11", now, false); check(false, "export overwrite needs confirmation"); }
+            catch (ValidationException e) { check(e.getCode().equals("exists"), "exists code"); }
+            app.exportMonth("2026-11", now, true);
+            try { app.exportMonth("2027-01", now, false); check(false, "future export"); } catch (ValidationException e) { /* expected */ }
+
+            File in = new File(fm.getImportsDir());
+            String b2 = row("B102-RET-0001", "2026-11-03", "NO_LONGER_NEEDED", "PARTIAL", "UNKNOWN", "PREVENTABLE (REVIEW)", 2, 3, "N", "N", "X", "Y");
+            writeLines(new File(in, "a_b102.txt"), "B102|2026-11|9", b2, "garbage|line", b2, mine,
+                    row("B102-RET-0002", "2026-10-03", "OTHER", "PARTIAL", "UNKNOWN", "PREVENTABLE (REVIEW)", 0, 100, "N", "N", "X", "N"));
+            writeLines(new File(in, "b_header.txt"), "not a header", b2);
+            writeLines(new File(in, "c_month.txt"), "B103|2026-10|0");
+            writeLines(new File(in, "d_own.txt"), "B101|2026-11|0");
+            writeLines(new File(in, "e_repeat.txt"), "B102|2026-11|1", row("B102-RET-0050", "2026-11-03", "OTHER", "PARTIAL", "UNEXPIRED", "PREVENTABLE", 0, 100, "N", "N", "X", "N"));
+            writeLines(new File(in, "f_b104.txt"), "B104|2026-11|2", b2,
+                    row("B104-RET-0001", "2026-11-04", "SIDE_EFFECTS", "PARTIAL", "UNEXPIRED", "PREVENTABLE", 0, 4, "N", "N", "X", "N"));
+            byte[] rb = bytes(dir24, "returns.txt"), cb = bytes(dir24, "containers.txt"), ib = bytes(dir24, "incidents.txt"), pb = bytes(dir24, "pickups.txt");
+
+            ConsolidatedReport rep = app.consolidationReport("2026-11", new String[]{"a_b102.txt", "b_header.txt", "c_month.txt", "d_own.txt", "e_repeat.txt"}, now);
+            String text = rep.generate();
+            String[] want = {"a_b102.txt: branch B102, 1 records counted, 2 malformed, 2 duplicate", "WARNING: header count mismatch, declared 9, found 5",
+                    "line 3 skipped: expected 15 fields", "line 6 skipped: date is outside 2026-11", "duplicate slip ID counted once: B101-RET-0001",
+                    "b_header.txt: REJECTED, bad header", "c_month.txt: REJECTED, wrong month", "d_own.txt: REJECTED, it is from this branch",
+                    "e_repeat.txt: REJECTED, branch B102 was already imported", "BRANCH B101 (this branch)", "BRANCH B102\n", "OVERALL (2 branches)"};
+            for (int i = 0; i < want.length; i++) check(text.contains(want[i]), "consolidation lacks: " + want[i] + "\n" + text);
+            // overall: own live record (2 pens, preventable) + one B102 record (3 pens, review); own voided only counted
+            MonthlyReport.Totals all = rep.getOverall();
+            check(all.records == 2 && all.pens == 5 && all.looseNeedles == 3 && all.voided == 1 && all.preventablePens == 2 && all.reviewPens == 3
+                    && all.counselled == 1 && all.aiUsed == 1 && rep.getDuplicateCount() == 2 && text.contains("Estimated total cost: RM 50.00"), "overall totals");
+            ConsolidatedReport second = app.consolidationReport("2026-11", new String[]{"c_month.txt", "a_b102.txt", "f_b104.txt"}, now);
+            check(second.getBranchCount() == 3 && second.getDuplicateCount() == 3 && second.getOverall().records == 3
+                    && second.getOverall().clinicianPens == 4, "a rejected file does not stop the others; duplicates across files");
+            check(!new File(dir24, "consolidated_2026-11.txt").exists(), "building writes nothing");
+            fm.saveReport(rep.getFileName(), text, false);
+            try { fm.saveReport(rep.getFileName(), text, false); check(false, "consolidated overwrite needs confirmation"); }
+            catch (ValidationException e) { /* expected */ }
+
+            // path safety and size caps
+            String[] unsafe = {"../returns.txt", "..\\returns.txt", new File(dir24, "returns.txt").getAbsolutePath(), "..", "", "missing.txt"};
+            for (int i = 0; i < unsafe.length; i++) check(fm.readImport(unsafe[i], "2026-11").rejected != null, "must not read " + unsafe[i]);
+            String[] many = new String[1002];
+            many[0] = "B105|2026-11|1001";
+            for (int i = 1; i < many.length; i++) many[i] = "x";
+            writeLines(new File(in, "g_many.txt"), many);
+            check(fm.readImport("g_many.txt", "2026-11").rejected.contains("more than 1000"), "record limit");
+            java.nio.file.Files.write(new File(in, "h_big.txt").toPath(), new byte[FileManager.MAX_IMPORT_BYTES + 1]);
+            check(fm.readImport("h_big.txt", "2026-11").rejected.contains("larger"), "size limit");
+            for (int f = 0; f < 2; f++) {
+                String[] big = new String[601];
+                big[0] = "B20" + f + "|2026-11|600";
+                for (int i = 1; i < big.length; i++) big[i] = row("B20" + f + "-RET-" + i, "2026-11-05", "OTHER", "PARTIAL", "UNEXPIRED", "PREVENTABLE", 0, 1, "N", "N", "X", "N");
+                writeLines(new File(in, "i_" + f + ".txt"), big);
+            }
+            ConsolidatedReport capped = app.consolidationReport("2026-11", new String[]{"i_0.txt", "i_1.txt"}, now);
+            check(capped.getOverall().records == 601 && capped.generate().contains("i_1.txt: REJECTED, it would take"), "combined record limit");
+            try { app.consolidationReport("2026-11", new String[6], now); check(false, "6 files"); } catch (ValidationException e) { /* expected */ }
+
+            check(app.getReturnCount() == 3 && java.util.Arrays.equals(rb, bytes(dir24, "returns.txt")) && java.util.Arrays.equals(cb, bytes(dir24, "containers.txt"))
+                    && java.util.Arrays.equals(ib, bytes(dir24, "incidents.txt")) && java.util.Arrays.equals(pb, bytes(dir24, "pickups.txt")), "local data unchanged");
+            System.out.println("  --> [PASS] Export is exact; consolidation rejects bad files, counts duplicates once and changes nothing.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 24 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            rmTree(dir24);
+        }
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");
@@ -1425,6 +1585,12 @@ public class SystemVerificationTest {
     }
 
     private static int checkFailures = 0;
+
+    private static String row(String slip, String date, String reason, String cond, String expiry, String wastage,
+                              int needles, int pens, String attached, String counselled, String action, String aiUsed) {
+        return String.join("|", slip, date, "S101", reason, cond, expiry, wastage, String.valueOf(needles), String.valueOf(pens),
+                attached, "SC-B101-01", "PC-B101-01", counselled, action, aiUsed);
+    }
 
     /** Counts the failure and throws, so the scenario fails; never depends on -ea. */
     private static void check(boolean ok, String what) {

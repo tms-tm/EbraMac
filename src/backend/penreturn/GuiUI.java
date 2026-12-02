@@ -1161,64 +1161,101 @@ public class GuiUI {
         JPanel grid = new JPanel(new GridLayout(0, 3, 16, 16));
         grid.setOpaque(false);
 
-        grid.add(actionCard("Monthly report", "Waste totals and cost for one month. Saved to the reports folder.", "Create report", () -> {
-            JTextField month = Ui.field(10);
-            month.setText(LocalDate.now().toString().substring(0, 7));
-            if (JOptionPane.showConfirmDialog(frame, Ui.labelled("Month (YYYY-MM), or ALL", month), "Monthly report",
-                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
-            String m = month.getText().trim().toUpperCase();
-            if (!"ALL".equals(m) && !m.matches("\\d{4}-\\d{2}")) { fail("Use the form 2026-11, or ALL."); return; }
-            try { showText("Monthly report " + m, app.generateMonthlyReport(m).generate()); }
-            catch (Exception ex) { fail("Could not create the report: " + ex.getMessage()); }
+        grid.add(actionCard("Monthly report", "Waste totals and cost estimate for one month.", "Create report", () -> {
+            String month = askMonth("Monthly report");
+            if (month == null) return;
+            try {
+                MonthlyReport rep = app.monthlyReport(month, LocalDate.now());
+                String text = rep.generate();
+                showText("Monthly report", text);
+                saveReportFile(rep.getFileName(), text);
+            } catch (Exception ex) { fail("Could not create the report: " + ex.getMessage()); }
         }));
 
-        grid.add(actionCard("Export for head office", "Writes this branch's returns to a file other branches can import.", "Export", () -> {
-            JTextField month = Ui.field(10);
-            month.setText("ALL");
-            if (JOptionPane.showConfirmDialog(frame, Ui.labelled("Month (YYYY-MM), or ALL", month), "Export branch data",
-                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+        grid.add(actionCard("Export a month", "Writes one month of returns to a file for consolidation.", "Export", () -> {
+            String typed = askMonth("Export a month");
+            if (typed == null) return;
             try {
-                String path = app.getFileManager().exportConsolidation(month.getText().trim().toUpperCase(), app.getReturns(),
-                        app.getReturnCount(), app.getBranchId());
-                toast("Exported to " + path);
+                LocalDate today = LocalDate.now();
+                String month = PenReturnApp.reportMonth(typed, today);
+                showText("Export " + month, app.exportText(month, today));
+                try {
+                    toast("Exported to " + app.exportMonth(month, today, false));
+                } catch (ValidationException ex) {
+                    if (!"exists".equals(ex.getCode())) throw ex;
+                    if (confirmOverwrite(ex.getMessage())) toast("Exported to " + app.exportMonth(month, today, true));
+                }
             } catch (Exception ex) { fail("Export failed: " + ex.getMessage()); }
         }));
 
-        grid.add(actionCard("Import another branch", "Read an export file, check it, and merge it into this branch.", "Choose file", () -> {
-            JFileChooser fc = new JFileChooser(new java.io.File(app.getFileManager().getDataDir()));
-            if (fc.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
-            String path = fc.getSelectedFile().getPath();
+        grid.add(actionCard("Consolidation", "Combines a month with up to 5 branch files. Local data is not changed.", "Create report", () -> {
+            String typed = askMonth("Consolidation");
+            if (typed == null) return;
             try {
-                FileManager.ConsolidationImportResult res = app.getFileManager().importConsolidation(path, app.getReturns(), app.getReturnCount());
-                ConsolidatedReport rep = new ConsolidatedReport("CONSOL-" + System.currentTimeMillis() % 100000,
-                        LocalDate.now().toString(), app.getBranchId(), res.importedRecords, res.importedCount,
-                        app.getCostPerPen(), path, 1, res.skippedDuplicateCount);
-                StringBuilder sb = new StringBuilder();
-                sb.append("Branch ").append(res.originBranch).append(", month ").append(res.targetMonth).append("\n")
-                  .append(res.importedCount).append(" valid, ").append(res.skippedMalformedCount).append(" malformed, ")
-                  .append(res.skippedDuplicateCount).append(" duplicate\n\n");
-                for (int i = 0; i < res.errorCount; i++) sb.append("! ").append(res.errorLog[i]).append("\n");
-                sb.append("\n").append(rep.generate());
-                showText("Import check", sb.toString());
-                if (res.importedCount > 0 && JOptionPane.showConfirmDialog(frame, "Merge " + res.importedCount
-                        + " records into this branch?", "Merge", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
-                    int before = app.getReturnCount();
-                    try {
-                        for (int i = 0; i < res.importedCount; i++) app.addReturn(res.importedRecords[i]);
-                        app.saveAll();
-                    } catch (ContainerFullException | java.io.IOException ex) {
-                        app.discardReturnsAfter(before);
-                        throw ex;
-                    }
-                    toast("Merged. This branch now has " + app.getReturnCount() + " returns.");
-                }
-            } catch (Exception ex) { fail("Import failed: " + ex.getMessage()); }
+                LocalDate today = LocalDate.now();
+                String month = PenReturnApp.reportMonth(typed, today);
+                String[] chosen = chooseImports();
+                if (chosen == null) return;
+                ConsolidatedReport rep = app.consolidationReport(month, chosen, today);
+                String text = rep.generate();
+                showText("Consolidation " + month, text);
+                saveReportFile(rep.getFileName(), text);
+            } catch (Exception ex) { fail("Could not create the report: " + ex.getMessage()); }
         }));
 
         JPanel holder = new JPanel(new BorderLayout());
         holder.setOpaque(false);
         holder.add(grid, BorderLayout.NORTH);
         return page("Reports", null, holder);
+    }
+
+    /** The month typed (current month prefilled), or null when cancelled. */
+    private String askMonth(String title) {
+        JTextField month = Ui.field(10);
+        month.setText(today().substring(0, 7));
+        return JOptionPane.showConfirmDialog(frame, Ui.labelled("Month (YYYY-MM)", month), title,
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION ? month.getText() : null;
+    }
+
+    /** The ticked files of the imports folder (possibly none), or null when cancelled. */
+    private String[] chooseImports() {
+        String[] names = app.getFileManager().importFileNames();
+        JCheckBox[] boxes = new JCheckBox[names.length];
+        JPanel list = Ui.stack(4);
+        for (int i = 0; i < names.length; i++) {
+            boxes[i] = new JCheckBox(names[i]);
+            boxes[i].setOpaque(false);
+            Ui.add(list, boxes[i]);
+        }
+        if (names.length == 0) Ui.add(list, Ui.muted("No files; the report will cover this branch only."));
+        JScrollPane sp = new JScrollPane(list);
+        sp.setPreferredSize(new Dimension(460, 180));
+        if (JOptionPane.showConfirmDialog(frame, Ui.labelled("Up to 5 files from " + app.getFileManager().getImportsDir(), sp),
+                "Choose import files", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return null;
+        int n = 0;
+        for (int i = 0; i < boxes.length; i++) if (boxes[i].isSelected()) n++;
+        String[] chosen = new String[n];
+        n = 0;
+        for (int i = 0; i < boxes.length; i++) if (boxes[i].isSelected()) chosen[n++] = names[i];
+        return chosen;
+    }
+
+    private boolean confirmOverwrite(String message) {
+        return JOptionPane.showConfirmDialog(frame, message + " Overwrite it?", "Overwrite file", JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
+    }
+
+    /** Saves into the reports folder, asking before an existing file is replaced. */
+    private void saveReportFile(String fileName, String text) {
+        FileManager fm = app.getFileManager();
+        try {
+            try {
+                toast("Saved to " + fm.saveReport(fileName, text, false));
+            } catch (ValidationException ex) {
+                if (!"exists".equals(ex.getCode())) throw ex;
+                if (confirmOverwrite(ex.getMessage())) toast("Saved to " + fm.saveReport(fileName, text, true));
+            }
+        } catch (Exception ex) { fail("The report was not saved: " + ex.getMessage()); }
     }
 
     private JPanel actionCard(String title, String text, String button, final Runnable action) {
