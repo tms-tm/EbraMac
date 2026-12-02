@@ -591,10 +591,10 @@ public class SystemVerificationTest {
 
             // a pickup that cannot be saved leaves the container as it was
             int pc = app.getPickupCount();
-            String status = app.findContainer("SC-B101-01").getStatus();
-            try { app.dispatchContainerPickup("SC-B101-01", "Co", ph, "2026-11-21"); check(false, "pickup save must throw"); }
+            app.sealContainer("PC-B101-01", java.time.LocalDate.now().toString());
+            try { app.recordPickup(new String[]{"PC-B101-01"}, null, "Co", ph, java.time.LocalDate.now()); check(false, "pickup save must throw"); }
             catch (java.io.IOException e) { /* expected */ }
-            check(app.getPickupCount() == pc && app.findContainer("SC-B101-01").getStatus().equals(status), "pickup and container status restored");
+            check(app.getPickupCount() == pc && app.findContainer("PC-B101-01").getStatus().equals("SEALED"), "pickup and container status restored");
 
             // a seal whose replacement cannot be saved is undone completely
             int cc = app.getContainerCount();
@@ -1246,7 +1246,7 @@ public class SystemVerificationTest {
             app = new PenReturnApp(new FileManager(dir21.getAbsolutePath()));
             String col = app.completeVisit(new PendingReturn("en", 2), ph, now, allTicks(), false, false, false, "", null).records[0].getSlipId();
             app.sealContainer("SC-B101-01", day);
-            app.dispatchContainerPickup("SC-B101-01", "Co", ph, day);
+            app.recordPickup(new String[]{"SC-B101-01"}, day, "Co", ph, now);
             cb = bytes(dir21, "containers.txt"); rb = bytes(dir21, "returns.txt"); ib = bytes(dir21, "incidents.txt");
             try { app.voidReturn(col, ph, "cause", now); check(false, "collected bin must refuse"); }
             catch (ValidationException e) { check(e.getMessage().contains("COLLECTED"), "collected message: " + e.getMessage()); }
@@ -1326,6 +1326,96 @@ public class SystemVerificationTest {
             failed++;
         } finally {
             rmTree(dir21);
+        }
+
+        // SCENARIO 22: PICKUPS, MANIFESTS AND HISTORY (spec M3, M4)
+        System.out.println("\n[TEST SCENARIO 22] Pickups: multi-bin manifest, refusals, failed save, history...");
+        File dir22 = null;
+        try {
+            dir22 = java.nio.file.Files.createTempDirectory("penreturn-pickup").toFile();
+            writeLines(new File(dir22, "containers.txt"),
+                    "SC-B101-01|SHARPS|150|10|SEALED|2026-03-01", "SC-B101-02|SHARPS|150|25|SEALED|2026-03-05",
+                    "SC-B101-03|SHARPS|150|4|SEALED|2026-03-06", "SC-B101-04|SHARPS|150|0|ACTIVE|-",
+                    "PC-B101-01|PENBODY|100|7|SEALED|2026-03-02", "PC-B101-02|PENBODY|100|1|COLLECTED|2026-02-01",
+                    "PC-B101-03|PENBODY|100|0|ACTIVE|-");
+            PenReturnApp app = new PenReturnApp(new FileManager(dir22.getAbsolutePath()));
+            PharmacyManager ph = new PharmacyManager("M101", "T", "1234");
+            java.time.LocalDate now = java.time.LocalDate.parse("2026-03-10");
+            app.saveAll();
+            String[] data = {"containers.txt", "returns.txt", "incidents.txt", "pickups.txt"};
+            byte[][] before = new byte[data.length][];
+            for (int i = 0; i < data.length; i++) before[i] = bytes(dir22, data[i]);
+            int files = dir22.listFiles().length;
+            String long61 = new String(new char[61]).replace('\0', 'a');
+            Object[][] bad = {
+                    {new String[]{"SC-B101-01", "PC-B101-01"}, null, "Co"}, {new String[]{"SC-B101-04"}, null, "Co"},
+                    {new String[]{"SC-B101-01", "SC-B101-04"}, null, "Co"}, {new String[]{"PC-B101-02"}, null, "Co"},
+                    {new String[0], null, "Co"}, {null, null, "Co"}, {new String[]{"SC-B101-01", "sc-b101-01"}, null, "Co"},
+                    {new String[]{"SC-B101-99"}, null, "Co"}, {new String[]{null}, null, "Co"},
+                    {new String[]{"SC-B101-01"}, "2026-03-11", "Co"}, {new String[]{"SC-B101-01", "SC-B101-02"}, "2026-03-04", "Co"},
+                    {new String[]{"SC-B101-01"}, "2026-02-30", "Co"}, {new String[]{"SC-B101-01"}, "10/03/2026", "Co"},
+                    {new String[]{"SC-B101-01"}, null, null}, {new String[]{"SC-B101-01"}, null, "  "},
+                    {new String[]{"SC-B101-01"}, null, long61}, {new String[]{"SC-B101-01"}, null, "Co 012-345 6789"}};
+            for (int i = 0; i < bad.length; i++) {
+                try { app.recordPickup((String[]) bad[i][0], (String) bad[i][1], (String) bad[i][2], ph, now); check(false, "must refuse pickup " + i); }
+                catch (ValidationException e) { /* expected */ }
+            }
+            check(app.getPickupCount() == 0 && app.sealedContainers().length == 4 && dir22.listFiles().length == files, "refusals change nothing");
+            for (int i = 0; i < data.length; i++) check(java.util.Arrays.equals(before[i], bytes(dir22, data[i])), data[i] + " byte-identical after refusals");
+
+            // a manifest that cannot be written, then data that cannot be saved: nothing changes
+            File block = new File(dir22, "manifest_B101-MAN-0001.txt.tmp");
+            check(block.mkdir() && new File(block, "keep.txt").createNewFile(), "block the manifest write");
+            try { app.recordPickup(new String[]{"SC-B101-01"}, null, "Co", ph, now); check(false, "manifest write must throw"); }
+            catch (java.io.IOException e) { /* expected */ }
+            check(app.getPickupCount() == 0 && app.findContainer("SC-B101-01").getStatus().equals("SEALED")
+                    && java.util.Arrays.equals(before[0], bytes(dir22, "containers.txt")), "failed manifest write changes nothing");
+            rmTree(block);
+            File ret = new File(dir22, "returns.txt");
+            check(ret.delete() && ret.mkdir() && new File(ret, "keep.txt").createNewFile(), "set up unwritable returns.txt");
+            try { app.recordPickup(new String[]{"SC-B101-01", "SC-B101-02"}, null, "Co", ph, now); check(false, "data save must throw"); }
+            catch (java.io.IOException e) { /* expected */ }
+            check(app.getPickupCount() == 0 && app.sealedContainers().length == 4 && !new File(dir22, "manifest_B101-MAN-0001.txt").exists(), "memory restored, no manifest");
+            check(java.util.Arrays.equals(before[0], bytes(dir22, "containers.txt")) && java.util.Arrays.equals(before[3], bytes(dir22, "pickups.txt")), "files untouched after failed save");
+            rmTree(ret);
+
+            // two bins, one manifest; the pickup date equals the later sealed date
+            ManifestReport m = app.recordPickup(new String[]{"SC-B101-01", "SC-B101-02"}, "2026-03-05", " Eco|Medi\r\nCare ", ph, now);
+            check(m.getManifestId().equals("B101-MAN-0001") && m.getTotal() == 35 && app.getPickupCount() == 2, "one manifest, two lines");
+            check(app.findContainer("SC-B101-01").getStatus().equals("COLLECTED") && app.findContainer("SC-B101-02").getStatus().equals("COLLECTED"), "both collected");
+            String text = new String(bytes(dir22, "manifest_B101-MAN-0001.txt"), "UTF-8");
+            check(text.contains("B101-MAN-0001") && text.contains("2026-03-05") && text.contains("Eco/Medi Care") && text.contains("M101")
+                    && text.contains("SC-B101-01") && text.contains("Items: 10") && text.contains("SC-B101-02") && text.contains("Items: 25")
+                    && text.contains("Total Consigned Units: 35"), "manifest content: " + text);
+            check(new String(bytes(dir22, "pickups.txt"), "UTF-8").startsWith("B101-MAN-0001|SC-B101-01|SHARPS|2026-03-05|Eco/Medi Care|M101|10"), "pickups.txt line format");
+            try { app.recordPickup(new String[]{"SC-B101-01"}, null, "Co", ph, now); check(false, "a pickup is not repeated"); }
+            catch (ValidationException e) { /* expected */ }
+
+            // an older date recorded later sorts below; the date defaults to today; 60 characters pass
+            app.recordPickup(new String[]{"PC-B101-01"}, null, long61.substring(1), ph, now);
+            app.recordPickup(new String[]{"SC-B101-03"}, "2026-03-07", "eco/medi care", ph, now);
+            PickupRecord[][] h = app.pickupHistory();
+            check(h.length == 3 && h[0][0].getManifestId().equals("B101-MAN-0002") && h[0][0].getDate().equals("2026-03-10")
+                    && h[1][0].getManifestId().equals("B101-MAN-0003") && h[2].length == 2, "history newest first");
+            String[] names = app.contractorNames();
+            check(names.length == 2 && names[0].equals(long61.substring(1)) && names[1].equals("eco/medi care"), "distinct contractor names");
+
+            PenReturnApp again = new PenReturnApp(new FileManager(dir22.getAbsolutePath()));
+            check(again.getPickupCount() == 4 && again.pickupHistory().length == 3 && again.sealedContainers().length == 0
+                    && again.findContainer("SC-B101-02").getStatus().equals("COLLECTED") && again.manifestText("B101-MAN-0001").equals(text)
+                    && again.generateManifestId().equals("B101-MAN-0004"), "reload keeps state");
+            check(new File(dir22, "manifest_B101-MAN-0001.txt").delete() && again.manifestText("B101-MAN-0001").contains("Total Consigned Units: 35"), "manifest rebuilt without its file");
+            writeLines(new File(dir22, "manifest_B101-MAN-0004.txt"), "orphan");
+            check(again.generateManifestId().equals("B101-MAN-0005"), "an existing manifest file is never overwritten");
+            try { again.manifestText("B101-MAN-0099"); check(false, "unknown manifest"); } catch (ValidationException e) { /* expected */ }
+            System.out.println("  --> [PASS] Pickups collect all chosen bins under one manifest, refuse safely and keep history.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 22 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            rmTree(dir22);
         }
 
         System.out.println("\n================================================================================");

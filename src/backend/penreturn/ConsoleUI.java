@@ -493,11 +493,12 @@ public class ConsoleUI {
                 "4. Export Branch Consolidation File",
                 "5. Import & Merge External Branch Consolidation File",
                 "6. Search Returns",
+                "7. Pickup History",
                 "0. Logout to Main Menu"
             };
-            renderer.renderMenu("PHARMACY MANAGER LOGISTICS PORTAL", options, "Select option (0-6)");
+            renderer.renderMenu("PHARMACY MANAGER LOGISTICS PORTAL", options, "Select option (0-7)");
 
-            int choice = reader.readInt("Choice > ", 0, 6);
+            int choice = reader.readInt("Choice > ", 0, 7);
             switch (choice) {
                 case 1:
                     manageContainersManager();
@@ -517,6 +518,9 @@ public class ConsoleUI {
                 case 6:
                     searchReturns(manager);
                     break;
+                case 7:
+                    showPickupHistory();
+                    break;
                 case 0:
                     renderer.printSuccess("Logged out from Manager Portal.");
                     active = false;
@@ -535,28 +539,71 @@ public class ConsoleUI {
 
     private void recordContractorPickup(PharmacyManager manager) {
         renderer.renderSectionStep(1, 1, "Contractor Waste Pickup & Manifest Dispatch");
-        renderer.renderContainerDashboard(app.getContainers(), app.getContainerCount());
-
-        String contId = reader.readNonEmpty("Enter Container ID for pickup (or 0 to back): ", 20);
-        if (contId.equals("0")) return;
-
-        CollectionContainer container = app.findContainer(contId);
-        if (container == null) {
-            renderer.printError("Container " + contId + " not found.");
+        CollectionContainer[] sealed = app.sealedContainers();
+        if (sealed.length == 0) {
+            renderer.printWarning("There are no SEALED containers to pick up.");
+            reader.readLine("Press Enter to continue...");
             return;
         }
-
-        String contractor = reader.readNonEmpty("Enter Licensed Waste Contractor Name (e.g. EcoMediCare Logistics): ", 40);
-        String today = LocalDate.now().toString();
-
-        try {
-            ManifestReport manifest = app.dispatchContainerPickup(contId, contractor, manager, today);
-            renderer.printSuccess("Consignment manifest generated and persisted to reports/ directory!");
-            System.out.println("\n" + manifest.generate());
-            reader.readLine("Press Enter to continue...");
-        } catch (Exception e) {
-            renderer.printError("Pickup dispatch failed: " + e.getMessage());
+        for (int i = 0; i < sealed.length; i++) System.out.println("  " + (i + 1) + ". " + sealed[i]);
+        String picked = reader.readNonEmpty("Numbers of the containers, one type only, separated by commas (0 to back): ", 600);
+        if (picked.equals("0")) return;
+        String[] parts = picked.split(",");
+        String[] ids = new String[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            int n = listNumber(parts[i], sealed.length);
+            if (n == 0) {
+                renderer.printError("No container number \"" + parts[i].trim() + "\" in the list.");
+                reader.readLine("Press Enter to continue...");
+                return;
+            }
+            ids[i] = sealed[n - 1].getContainerId();
         }
+        String date = reader.readLine("Pickup date yyyy-MM-dd (Enter for today): ");
+        String[] names = app.contractorNames();
+        for (int i = 0; i < names.length; i++) System.out.println("  " + (i + 1) + ". " + names[i]);
+        String contractor = reader.readLine(names.length == 0 ? "Contractor name: " : "Contractor (number of an earlier name, or type a name): ");
+        int earlier = listNumber(contractor, names.length);
+        if (earlier > 0) contractor = names[earlier - 1];
+
+        System.out.println("  Containers: " + String.join(", ", ids));
+        System.out.println("  Date: " + (date.isEmpty() ? LocalDate.now().toString() : date) + "   Contractor: " + contractor);
+        if (!reader.readYesNo("Record this pickup? It cannot be undone. (Y/N): ")) return;
+        try {
+            ManifestReport manifest = app.recordPickup(ids, date, contractor, manager, LocalDate.now());
+            renderer.printSuccess("Pickup recorded. Manifest " + manifest.getManifestId() + " saved in the reports folder.");
+            System.out.println("\n" + manifest.generate());
+        } catch (ValidationException | IOException | RuntimeException e) {
+            renderer.printError("Pickup not recorded: " + e.getMessage());
+        }
+        reader.readLine("Press Enter to continue...");
+    }
+
+    /** The 1-based list number typed, or 0 when the text is not a number from 1 to max. */
+    private static int listNumber(String text, int max) {
+        try {
+            int n = Integer.parseInt(text.trim());
+            return n >= 1 && n <= max ? n : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private void showPickupHistory() {
+        renderer.renderSectionStep(1, 1, "Pickup History");
+        PickupRecord[][] history = app.pickupHistory();
+        if (history.length == 0) System.out.println("  (No pickups recorded yet)");
+        for (int i = 0; i < history.length; i++) System.out.println("  " + (i + 1) + ". " + ManifestReport.summary(history[i]));
+        if (history.length > 0) {
+            int n = reader.readInt("Number to view its manifest (0 to back) > ", 0, history.length);
+            if (n == 0) return;
+            try {
+                System.out.println("\n" + app.manifestText(history[n - 1][0].getManifestId()));
+            } catch (ValidationException | IOException e) {
+                renderer.printError("Could not open the manifest: " + e.getMessage());
+            }
+        }
+        reader.readLine("\nPress Enter to continue...");
     }
 
     private void exportMonthlyReport() {
@@ -706,7 +753,7 @@ public class ConsoleUI {
             "Needle-Attached Safety Breaches:     " + breaches + " (100% Never-Refuse Protocol)",
             "Clinical Counselling Sessions:       " + counselled,
             "Active Storage Containers:           " + app.getContainerCount(),
-            "Contractor Pickup Manifests:         " + app.getPickupCount(),
+            "Contractor Pickup Manifests:         " + app.pickupHistory().length,
             "Incident Reports Logged:             " + IncidentRecord.countCounted(app.getIncidents(), app.getIncidentCount(), app.getReturns(), app.getReturnCount())
         };
         renderer.renderPanel("PENRETURN PLATFORM KPIS", stats);

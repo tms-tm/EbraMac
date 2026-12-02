@@ -208,7 +208,13 @@ public class PenReturnApp {
         String prefix = branchId + "-MAN-";
         int max = 0;
         for (int i = 0; i < pickupCount; i++) max = Math.max(max, suffixOf(pickups[i].getManifestId(), prefix));
+        // an existing manifest file also uses up its number, so it is never overwritten
+        while (manifestFile(String.format("%s%04d", prefix, max + 1)).exists()) max++;
         return String.format("%s%04d", prefix, max + 1);
+    }
+
+    private File manifestFile(String manifestId) {
+        return new File(fileManager.getReportsDir() + "manifest_" + manifestId + ".txt");
     }
 
     public String generateIncidentId() {
@@ -728,49 +734,138 @@ public class PenReturnApp {
     }
 
     // =========================================================================
-    // BUSINESS TRANSACTION: PICKUP & CONSIGNMENT MANIFEST
+    // PICKUP, CONSIGNMENT MANIFEST AND HISTORY (spec M3, M4)
     // =========================================================================
 
-    public ManifestReport dispatchContainerPickup(String containerId, String contractor, Staff staff, String date)
-            throws IOException {
-        CollectionContainer container = findContainer(containerId);
-        if (container == null) {
-            throw new IllegalArgumentException("Container " + containerId + " not found.");
-        }
-        if (!"SEALED".equalsIgnoreCase(container.getStatus()) && !"ACTIVE".equalsIgnoreCase(container.getStatus())) {
-            throw new IllegalStateException("Container " + containerId + " is already collected.");
+    /**
+     * Records one contractor pickup of one or more SEALED bins of one type under one manifest id: the bins
+     * become COLLECTED, one pickups.txt line per bin copies its item count, and
+     * reports/manifest_&lt;id&gt;.txt is written. date: yyyy-MM-dd, null or blank means today; not after today
+     * and not before any chosen bin's sealed date. contractor: | becomes /, line breaks become spaces,
+     * then 1-60 characters with no 9+ digit run. Refused input throws ValidationException with nothing
+     * changed; a failed write puts memory back, leaves no manifest and throws IOException. No undo.
+     */
+    public ManifestReport recordPickup(String[] containerIds, String date, String contractor, Staff staff, LocalDate today)
+            throws ValidationException, IOException {
+        if (staff == null || today == null) throw new ValidationException("A staff member and a date are needed to record a pickup.");
+        if (containerIds == null || containerIds.length == 0) throw new ValidationException("Select at least one sealed container.");
+        LocalDate day = parseDay(date, "pickup date");
+        if (day == null) day = today;
+        if (day.isAfter(today)) throw new ValidationException("The pickup date cannot be in the future.");
+
+        CollectionContainer[] bins = new CollectionContainer[containerIds.length];
+        for (int i = 0; i < containerIds.length; i++) {
+            CollectionContainer c = findContainer(containerIds[i]);
+            if (c == null) throw new ValidationException("Container " + containerIds[i] + " not found.");
+            for (int j = 0; j < i; j++) if (bins[j] == c) throw new ValidationException("Container " + c.getContainerId() + " is selected twice.");
+            if (!"SEALED".equalsIgnoreCase(c.getStatus()))
+                throw new ValidationException("Container " + c.getContainerId() + " is " + c.getStatus() + "; only SEALED containers can be picked up.");
+            if (i > 0 && !c.getType().equals(bins[0].getType())) throw new ValidationException("Select containers of one type only.");
+            LocalDate sealed = null; // an old file may hold "-" for a sealed bin: then there is nothing to compare
+            try { sealed = LocalDate.parse(c.getSealedDate()); } catch (java.time.format.DateTimeParseException ignored) { }
+            if (sealed != null && day.isBefore(sealed))
+                throw new ValidationException("The pickup date is before " + c.getContainerId() + " was sealed (" + sealed + ").");
+            bins[i] = c;
         }
 
+        String who = contractor == null ? "" : contractor.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ').replace('|', '/').trim();
+        if (who.toLowerCase().startsWith("<html")) throw new ValidationException("Enter a plain contractor name."); // Swing would render it
+        if (who.isEmpty() || who.length() > 60) throw new ValidationException("Enter a contractor name of 1 to 60 characters.");
+        try { ClinicalValidator.requireNoLongNumber(who); }
+        catch (ValidationException e) { throw new ValidationException(e.getCode(), "Remove the long number from the contractor name."); }
+        if (pickupCount + bins.length > MAX_PICKUPS) throw new ValidationException("full", "The pickups list is full (maximum " + MAX_PICKUPS + ").");
+
         String manifestId = generateManifestId();
-        String oldStatus = container.getStatus();
-        container.markCollected();
+        File file = manifestFile(manifestId);
+        Snap snap = snapshot();
+        int pickups0 = pickupCount;
+        boolean written = false;
         try {
-            PickupRecord pickup = new PickupRecord(manifestId, container.getContainerId(), container.getType(),
-                    date, contractor, staff.getStaffId(), container.getCurrentCount());
-            addPickup(pickup);
-            try {
-                ManifestReport report = new ManifestReport("REP-" + manifestId, date, branchId,
-                        manifestId, container, contractor, staff.getStaffId());
-                String manifestPath = fileManager.getReportsDir() + manifestId + "_manifest.txt";
-                report.saveToFile(manifestPath);
-                try {
-                    saveAll();
-                } catch (IOException e) {
-                    java.nio.file.Files.deleteIfExists(new File(manifestPath).toPath()); // no manifest for an unrecorded pickup
-                    throw e;
-                }
-                return report;
-            } catch (IOException e) {
-                pickups[--pickupCount] = null;
-                throw e;
+            PickupRecord[] lines = new PickupRecord[bins.length];
+            for (int i = 0; i < bins.length; i++) {
+                lines[i] = new PickupRecord(manifestId, bins[i].getContainerId(), bins[i].getType(),
+                        day.toString(), who, staff.getStaffId(), bins[i].getCurrentCount());
+                bins[i].markCollected();
+                addPickup(lines[i]);
             }
-        } catch (ContainerFullException e) {
-            container.setStatus(oldStatus);
-            throw new IOException(e.getMessage(), e);
-        } catch (IOException | RuntimeException e) {
-            container.setStatus(oldStatus);
-            throw e;
+            ManifestReport report = new ManifestReport("REP-" + manifestId, branchId, lines, bins);
+            report.saveToFile(file.getPath());
+            written = true;
+            saveAll();
+            return report;
+        } catch (ContainerFullException | IOException | RuntimeException e) {
+            restore(snap);
+            while (pickupCount > pickups0) pickups[--pickupCount] = null;
+            if (written && !file.delete()) fileManager.addWarning("Delete " + file.getName() + " by hand: its pickup was not recorded.");
+            if (e instanceof ContainerFullException) throw new ValidationException("full", e.getMessage());
+            if (e instanceof IOException) throw (IOException) e;
+            throw (RuntimeException) e;
         }
+    }
+
+    /** The bins that can be picked up now. */
+    public CollectionContainer[] sealedContainers() {
+        CollectionContainer[] out = new CollectionContainer[containerCount];
+        int n = 0;
+        for (int i = 0; i < containerCount; i++) if ("SEALED".equalsIgnoreCase(containers[i].getStatus())) out[n++] = containers[i];
+        return java.util.Arrays.copyOf(out, n);
+    }
+
+    /** One row per manifest, newest first (date, then manifest id); each row holds that manifest's lines. */
+    public PickupRecord[][] pickupHistory() {
+        PickupRecord[][] out = new PickupRecord[pickupCount][];
+        int n = 0;
+        for (int i = 0; i < pickupCount; i++) {
+            boolean seen = false;
+            for (int j = 0; j < n; j++) if (out[j][0].getManifestId().equalsIgnoreCase(pickups[i].getManifestId())) seen = true;
+            if (!seen) out[n++] = linesOf(pickups[i].getManifestId());
+        }
+        for (int i = 1; i < n; i++) { // insertion sort
+            PickupRecord[] v = out[i];
+            int j = i - 1;
+            while (j >= 0 && newerPickup(v[0], out[j][0])) { out[j + 1] = out[j]; j--; }
+            out[j + 1] = v;
+        }
+        return java.util.Arrays.copyOf(out, n);
+    }
+
+    private static boolean newerPickup(PickupRecord a, PickupRecord b) {
+        int c = a.getDate().compareTo(b.getDate());
+        if (c == 0) c = a.getManifestId().compareTo(b.getManifestId());
+        return c > 0;
+    }
+
+    private PickupRecord[] linesOf(String manifestId) {
+        PickupRecord[] out = new PickupRecord[pickupCount];
+        int n = 0;
+        for (int i = 0; i < pickupCount; i++) if (pickups[i].getManifestId().equalsIgnoreCase(manifestId)) out[n++] = pickups[i];
+        return java.util.Arrays.copyOf(out, n);
+    }
+
+    /** The saved manifest file's text; rebuilt from pickups.txt when there is no file (older records). */
+    public String manifestText(String manifestId) throws ValidationException, IOException {
+        PickupRecord[] lines = linesOf(manifestId == null ? "" : manifestId.trim());
+        if (lines.length == 0) throw new ValidationException("No manifest found with ID " + manifestId + ".");
+        File f = manifestFile(lines[0].getManifestId());
+        // The id comes from pickups.txt: only a well-formed one may be turned into a file path.
+        if (lines[0].getManifestId().matches("[A-Za-z0-9-]+") && f.isFile()) return new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        CollectionContainer[] bins = new CollectionContainer[lines.length];
+        for (int i = 0; i < lines.length; i++) bins[i] = findContainer(lines[i].getContainerId());
+        return new ManifestReport("REP-" + lines[0].getManifestId(), branchId, lines, bins).generate();
+    }
+
+    /** Distinct contractor names from the history, most recent first (case is ignored when comparing). */
+    public String[] contractorNames() {
+        PickupRecord[][] history = pickupHistory();
+        String[] out = new String[history.length];
+        int n = 0;
+        for (int i = 0; i < history.length; i++) {
+            String name = history[i][0].getContractor();
+            boolean seen = name.isEmpty();
+            for (int j = 0; j < n; j++) if (out[j].equalsIgnoreCase(name)) seen = true;
+            if (!seen) out[n++] = name;
+        }
+        return java.util.Arrays.copyOf(out, n);
     }
 
     // =========================================================================

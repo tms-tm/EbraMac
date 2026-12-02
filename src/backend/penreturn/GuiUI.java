@@ -194,7 +194,7 @@ public class GuiUI {
                 {"pending", "Pending visits"}, {"newreturn", "Walk-in return"}, {"containers", "Containers"},
                 {"returns", "Returns"}, {"search", "Search"}, {"counsel", "Counselling"}, {"guide", "Patient guide"}};
         if (isManager()) return new String[][]{
-                {"containers", "Containers"}, {"reports", "Reports"}, {"returns", "Returns"}, {"search", "Search"}, {"pending", "Pending visits"}};
+                {"containers", "Containers"}, {"pickups", "Pickups"}, {"reports", "Reports"}, {"returns", "Returns"}, {"search", "Search"}, {"pending", "Pending visits"}};
         return new String[][]{
                 {"overview", "Overview"}, {"pending", "Pending visits"},
                 {"ailog", "AI log"}, {"system", "Data & settings"}};
@@ -225,6 +225,7 @@ public class GuiUI {
             case "pending": body = pendingPage(); break;
             case "newreturn": body = newReturnPage(fromPending); break;
             case "containers": body = containersPage(); break;
+            case "pickups": body = pickupsPage(); break;
             case "returns": body = returnsPage(); break;
             case "search": body = searchPage(); break;
             case "counsel": body = counsellingPage(); break;
@@ -806,7 +807,7 @@ public class GuiUI {
             }
             if (isManager() && "SEALED".equalsIgnoreCase(c.getStatus())) {
                 JButton pick = Ui.primary("Record pickup");
-                pick.addActionListener(e -> recordPickup(c));
+                pick.addActionListener(e -> recordPickup(c.getContainerId()));
                 acts.add(pick);
             }
             if (acts.getComponentCount() > 0) Ui.add(s, acts);
@@ -821,19 +822,91 @@ public class GuiUI {
         return page("Containers", "Fill level of each bin. Seal a bin when it is full.", Ui.scroll(holder));
     }
 
-    private void recordPickup(CollectionContainer c) {
-        JTextField contractor = Ui.field(24);
-        contractor.setText("EcoMediCare Logistics");
-        if (JOptionPane.showConfirmDialog(frame, Ui.labelled("Licensed waste contractor", contractor),
-                "Pickup of " + c.getContainerId(), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
-        if (contractor.getText().trim().isEmpty()) { fail("Enter the contractor name."); return; }
-        try {
-            ManifestReport m = app.dispatchContainerPickup(c.getContainerId(), contractor.getText().trim(), staff, LocalDate.now().toString());
-            showText("Pickup manifest", m.generate());
-            show("containers");
-        } catch (Exception ex) {
-            fail("Pickup failed: " + ex.getMessage());
+    // =====================================================================
+    // PICKUPS (spec M3, M4)
+    // =====================================================================
+
+    /** Pickup form, then a "cannot be undone" confirm, then the manifest. A refused entry keeps the form. */
+    private void recordPickup(String preselected) {
+        CollectionContainer[] sealed = app.sealedContainers();
+        if (sealed.length == 0) { fail("There are no sealed containers to pick up."); return; }
+        JCheckBox[] boxes = new JCheckBox[sealed.length];
+        JPanel list = Ui.stack(4);
+        for (int i = 0; i < sealed.length; i++) {
+            CollectionContainer c = sealed[i];
+            boxes[i] = new JCheckBox(c.getContainerId() + " · " + (c instanceof SharpsContainer ? "Sharps" : "Pen bodies")
+                    + " · " + c.getCurrentCount() + " items · sealed " + c.getSealedDate(), c.getContainerId().equals(preselected));
+            boxes[i].setOpaque(false);
+            Ui.add(list, boxes[i]);
         }
+        JScrollPane listScroll = new JScrollPane(list);
+        listScroll.setPreferredSize(new Dimension(460, 180));
+        JTextField date = Ui.field(10);
+        date.setText(today());
+        JComboBox<String> contractor = new JComboBox<>(app.contractorNames());
+        contractor.setEditable(true);
+        contractor.setSelectedItem("");
+        JPanel form = Ui.stack(10);
+        Ui.add(form, Ui.labelled("Sealed containers (one type only)", listScroll));
+        Ui.add(form, Ui.labelled("Pickup date (yyyy-MM-dd)", date));
+        Ui.add(form, Ui.labelled("Contractor (pick an earlier name or type one)", contractor));
+        while (JOptionPane.showConfirmDialog(frame, form, "Record pickup", JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+            int n = 0;
+            for (int i = 0; i < boxes.length; i++) if (boxes[i].isSelected()) n++;
+            if (n == 0) { fail("Select at least one sealed container."); continue; }
+            String[] ids = new String[n];
+            n = 0;
+            for (int i = 0; i < boxes.length; i++) if (boxes[i].isSelected()) ids[n++] = sealed[i].getContainerId();
+            Object typed = contractor.getEditor().getItem();
+            String who = typed == null ? "" : typed.toString();
+            if (JOptionPane.showConfirmDialog(frame, "Record pickup of " + String.join(", ", ids) + " on " + date.getText().trim()
+                    + " by " + who.trim() + "?\nThis cannot be undone.", "Confirm pickup", JOptionPane.YES_NO_OPTION,
+                    JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) continue;
+            try {
+                ManifestReport m = app.recordPickup(ids, date.getText(), who, staff, LocalDate.now());
+                showText("Pickup manifest " + m.getManifestId(), m.generate());
+                show(currentPage);
+                return;
+            } catch (Exception ex) {
+                fail("Pickup not recorded: " + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+            }
+        }
+    }
+
+    private JComponent pickupsPage() {
+        PickupRecord[][] history = app.pickupHistory();
+        Object[][] data = new Object[history.length][];
+        for (int i = 0; i < history.length; i++) {
+            PickupRecord first = history[i][0];
+            StringBuilder ids = new StringBuilder();
+            int total = 0;
+            for (int j = 0; j < history[i].length; j++) {
+                if (j > 0) ids.append(", ");
+                ids.append(history[i][j].getContainerId());
+                total += history[i][j].getItemCount();
+            }
+            data[i] = new Object[]{first.getManifestId(), first.getDate(), Ui.cap(first.getType()), first.getContractor(), ids.toString(), total};
+        }
+        final JTable t = new JTable(new DefaultTableModel(data, new String[]{"Manifest", "Date", "Type", "Contractor", "Containers", "Items"}) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        });
+        Ui.styleTable(t);
+        JButton view = Ui.secondary("View manifest");
+        view.addActionListener(e -> {
+            int row = selectedModelRow(t);
+            if (row < 0) { fail("Select a manifest in the table first."); return; }
+            String id = (String) t.getModel().getValueAt(row, 0);
+            try {
+                showText("Manifest " + id, app.manifestText(id));
+            } catch (Exception ex) {
+                fail("Could not open the manifest: " + ex.getMessage());
+            }
+        });
+        JButton record = Ui.primary("Record pickup");
+        record.addActionListener(e -> recordPickup((String) null));
+        JComponent body = history.length == 0 ? emptyCard("No pickups recorded yet") : Ui.tableBox(t);
+        return page("Pickups", "Contractor pickups, newest first.", body, view, record);
     }
 
     // =====================================================================
@@ -1196,7 +1269,7 @@ public class GuiUI {
         grid.add(stat("Patients waiting", String.valueOf(countWaiting())));
         grid.add(stat("Needle-attached returns", String.valueOf(breaches)));
         grid.add(stat("Counselled", String.valueOf(counselled)));
-        grid.add(stat("Pickups", String.valueOf(app.getPickupCount())));
+        grid.add(stat("Pickups", String.valueOf(app.pickupHistory().length)));
         grid.add(stat("Incidents", String.valueOf(IncidentRecord.countCounted(app.getIncidents(), app.getIncidentCount(), app.getReturns(), app.getReturnCount()))));
         JPanel holder = new JPanel(new BorderLayout());
         holder.setOpaque(false);
