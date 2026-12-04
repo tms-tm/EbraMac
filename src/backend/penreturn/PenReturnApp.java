@@ -646,7 +646,8 @@ public class PenReturnApp {
     }
 
     /**
-     * Completes a pending visit, or a walk-in the pharmacist built (visit number empty). The visit object is
+     * Completes a pending visit, or a walk-in the pharmacist built (visit number empty; it keeps any number
+     * counselling already gave it). The visit object is
      * what the pharmacist corrected; it is not changed except that empty pens get expiry NONE.
      * Order: build records (ValidationException) -> note check -> safety ticks and side-effects notice
      * (SafetyGateException) -> plan bins -> confirm every replacement (declined: ValidationException
@@ -665,7 +666,7 @@ public class PenReturnApp {
                                      String incidentNote, ReplacementConfirmer confirm)
             throws ValidationException, SafetyGateException, ContainerFullException, IOException {
         require(staff, "complete");
-        aiUsed = aiUsed && counselled; // AI questions belong to a counselling session (spec P4)
+        aiUsed = aiUsed && counselled && visit.getGroupCount() > 0; // AI questions belong to counselling about pens (spec P4)
         String day = date.toString();
         String visitNo = visit.getVisitNo();
         boolean walkIn = visitNo == null || visitNo.isEmpty();
@@ -732,7 +733,7 @@ public class PenReturnApp {
         IncidentRecord[] outI = new IncidentRecord[incidentCount - incidents0];
         for (int i = 0; i < outI.length; i++) outI[i] = incidents[incidents0 + i];
         if (walkIn) {
-            try { visitNo = fileManager.nextVisitNumber(day); }
+            try { visitNo = walkInNumber(visit, date); }
             catch (ValidationException e) { visitNo = null; fileManager.addWarning("The walk-in was saved but could not be given a visit number."); }
         }
         return new VisitResult(visitNo, outR, outI, plan);
@@ -1216,13 +1217,7 @@ public class PenReturnApp {
     public FileManager getFileManager() { return fileManager; }
     AIHelper getAiHelper() { return aiHelper; }
 
-    /** The AI counselling questions (pharmacist only, spec P4). */
-    public String[] counsellingQuestions(Staff staff, String reason, String condition, String expiry, String note)
-            throws ValidationException, AIServiceException {
-        require(staff, "counselling");
-        return aiHelper.generateCounsellingQuestions(reason, condition, expiry, note);
-    }
-    /** What counselVisit shows: the AI's 3 questions, or the checklist when the AI failed or was rejected. */
+    /** What counselVisit shows: the AI's 3 questions, or the checklist (needles only, AI failed or reply rejected). */
     public static class Counselling {
         public final boolean fromAi;
         public final String[] lines;
@@ -1231,8 +1226,23 @@ public class PenReturnApp {
         Counselling(boolean fromAi, String[] lines, String warning) { this.fromAi = fromAi; this.lines = lines; this.warning = warning; }
     }
 
+    private static final int MAX_LOGGED_REPLY = 2000;
+
+    /** The walk-in's visit number, from the same daily counter as patient visits; allocated on first need. */
+    private synchronized String walkInNumber(PendingReturn visit, LocalDate today) throws ValidationException {
+        PendingReturn.WalkIn w = visit.walkIn;
+        if (!today.toString().equals(w.day)) {
+            w.no = fileManager.nextVisitNumber(today.toString());
+            w.day = today.toString();
+        }
+        return w.no;
+    }
+
     /**
-     * Counselling questions for a visit (its first group, no note), with the reply or the failure logged.
+     * The one counselling method for every frontend (pharmacist only, spec P4): asks the AI about all groups
+     * of the visit (codes and counts only) and logs the shown reply, the rejection or the failure. A
+     * needle-only visit gets the checklist without an AI call. A walk-in is given its visit number here; if that
+     * cannot be saved, the checklist comes back with a warning and the AI is not asked.
      * Deliberately not synchronized: the AI call can take seconds.
      */
     public Counselling counselVisit(Staff staff, PendingReturn visit, LocalDate today) throws ValidationException {
@@ -1241,23 +1251,41 @@ public class PenReturnApp {
         visit.validate(today);
         if (!visit.getVisitNo().isEmpty() && fileManager.findPending(visit.getVisitNo(), today.toString()) == null)
             throw new ValidationException("No pending visit found.");
-        if (visit.getGroupCount() == 0) throw new ValidationException("Add a group of pens first.");
-        PendingReturn.Group g = visit.getGroup(0);
-        String expiry = g.expiryStatus(today);
-        boolean fromAi = true;
-        String[] lines;
+        if (visit.isNeedleOnly()) return new Counselling(false, AIHelper.getHardcodedChecklist(), "");
+        String no;
         try {
-            lines = aiHelper.generateCounsellingQuestions(g.reason, g.condition, expiry, "");
-        } catch (AIServiceException e) {
-            fromAi = false;
-            lines = AIHelper.getHardcodedChecklist();
+            no = visit.getVisitNo().isEmpty() ? walkInNumber(visit, today) : visit.getVisitNo();
+        } catch (ValidationException e) { // without a number the reply could not be logged, so the AI is not asked
+            return new Counselling(false, AIHelper.getHardcodedChecklist(), "The walk-in visit number could not be saved, so the AI was not asked.");
         }
-        String no = visit.getVisitNo().isEmpty() ? "WALKIN" : visit.getVisitNo();
+        StringBuilder summary = new StringBuilder();
+        for (int i = 0; i < visit.getGroupCount(); i++) {
+            PendingReturn.Group g = visit.getGroup(i);
+            summary.append("Reason=").append(g.reason).append(", Cond=").append(g.condition)
+                   .append(", Exp=").append(g.expiryStatus(today)).append(", Pens=").append(g.penCount).append("; ");
+        }
+        summary.append("Needles=").append(visit.getLooseNeedles());
+
+        boolean fromAi = false;
+        String[] lines = AIHelper.getHardcodedChecklist();
+        String logged;
+        try {
+            String reply = aiHelper.ask(AIHelper.counsellingPrompt(visit, today));
+            try {
+                lines = ClinicalValidator.validateAndExtractLines(reply);
+                fromAi = true;
+                logged = String.join("\n", lines);
+            } catch (AIServiceException rejected) {
+                logged = "REJECTED: " + rejected.getMessage() + " Checklist shown.\n"
+                        + (reply.length() > MAX_LOGGED_REPLY ? reply.substring(0, MAX_LOGGED_REPLY) : reply);
+            }
+        } catch (AIServiceException failed) {
+            logged = "FAILED: " + failed.getMessage() + " Checklist shown."; // AIHelper keeps keys and error bodies out
+        }
         String warning = "";
         try {
             fileManager.appendAiLog(java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME),
-                    today.toString().replace("-", "") + "-" + no, "Reason=" + g.reason + ", Cond=" + g.condition + ", Exp=" + expiry,
-                    fromAi ? String.join("\n", lines) : "FAILED: AI unavailable or reply rejected; checklist shown.");
+                    today.toString().replace("-", "") + "-" + no, summary.toString(), logged);
         } catch (IOException e) {
             warning = "The AI audit log could not be saved.";
         }

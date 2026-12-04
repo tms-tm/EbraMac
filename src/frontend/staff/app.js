@@ -335,6 +335,8 @@ function visitScreen(source) {
     groups: v.groups.map(g => ({ needle: g.needle, penCount: g.penCount, condition: g.condition, expiryMonth: g.condition === 'EMPTY' ? 'NONE' : g.expiryMonth, reason: g.reason }))
   });
   const base = no ? 'visits/' + encodeURIComponent(no) : 'walkin';
+  // names this walk-in, so counselling and completion get one visit number from the server
+  const walkInRef = no ? undefined : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
   const editor = h('div'), review = h('div'), msg = slot();
   let version = 0; // bumped on every edit: a review belongs to exactly one version of the details
 
@@ -410,7 +412,7 @@ function visitScreen(source) {
       const mine = version;
       ask.disabled = true;
       questions.replaceChildren(h('p', { class: 'note', role: 'status' }, 'Waiting for the questions. This can take about 15 seconds.'));
-      const body = { visit: payload() };
+      const body = { visit: payload(), walkInRef };
       if (no) body.visitNo = no;
       const r = await api('POST', 'counselling/questions', body);
       if (r.gone || mine !== version || !questions.isConnected) return;
@@ -418,7 +420,7 @@ function visitScreen(source) {
       if (!r.ok) { const m = slot(); questions.replaceChildren(m); return m.show('error', r.message); }
       answers.ai = r.j.source === 'ai';
       questions.replaceChildren(...[
-        h('h3', { tabindex: '-1' }, answers.ai ? 'Questions suggested by the AI' : 'AI not available: use this checklist'),
+        h('h3', { tabindex: '-1' }, answers.ai ? 'Questions suggested by the AI' : body.visit.groups.length ? 'AI not available: use this checklist' : 'Needles only: use this checklist'),
         h('ol', { class: 'questions' }, r.j.questions.map(q => h('li', null, String(q).replace(/^\s*\d+[.)]\s*/, '')))),
         r.j.warning ? h('p', { class: 'note' }, r.j.warning) : null].filter(Boolean));
       focusOn(questions.querySelector('h3'));
@@ -427,7 +429,7 @@ function visitScreen(source) {
 
     const complete = () => busy(async () => {
       done.show('note', '');
-      const body = { visit: payload(), checks, aiQuestionsShown: answers.ai, sideEffectsNoticeAcknowledged: answers.ack, incidentNote: answers.note, confirmReplace: [] };
+      const body = { visit: payload(), walkInRef, checks, aiQuestionsShown: answers.ai, sideEffectsNoticeAcknowledged: answers.ack, incidentNote: answers.note, confirmReplace: [] };
       if (answers.counselled !== null) body.counselled = answers.counselled;
       for (;;) {
         const r = await api('POST', base + '/complete', body);

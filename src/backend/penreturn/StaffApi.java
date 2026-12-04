@@ -28,6 +28,11 @@ class StaffApi {
     private Staff staff;
     private long lastUsed;
     private String aiVisit; // the visit last shown AI questions (see visitKey), or null
+    // The page names each walk-in with its own random walkInRef, so all its requests share one visit number
+    // that only the server gives out. A small ring: there is one session and one walk-in screen.
+    private final String[] walkInRefs = new String[16];
+    private final PendingReturn.WalkIn[] walkIns = new PendingReturn.WalkIn[16];
+    private int walkInNext;
 
     StaffApi(PenReturnApp app, PatientServer server) {
         this.app = app;
@@ -114,6 +119,7 @@ class StaffApi {
                 mine = token;
                 String no = body.str("visitNo", "");
                 visit = visitFrom(who, body, no);
+                bindWalkIn(visit, body);
             }
             // outside the lock: the AI can take seconds
             LocalDate today = LocalDate.now();
@@ -171,10 +177,29 @@ class StaffApi {
         token = null;
         staff = null;
         aiVisit = null;
+        java.util.Arrays.fill(walkInRefs, null);
+        java.util.Arrays.fill(walkIns, null);
+    }
+
+    /** Gives a walk-in the number holder of its walkInRef. Without a ref each request is a new walk-in. */
+    private void bindWalkIn(PendingReturn visit, Json body) {
+        String ref = body.str("walkInRef", "");
+        if (!visit.getVisitNo().isEmpty() || ref.isEmpty() || ref.length() > 64) return;
+        for (int i = 0; i < walkInRefs.length; i++) {
+            if (ref.equals(walkInRefs[i])) { visit.walkIn = walkIns[i]; return; }
+        }
+        walkInRefs[walkInNext] = ref;
+        walkIns[walkInNext] = visit.walkIn;
+        walkInNext = (walkInNext + 1) % walkInRefs.length;
+    }
+
+    private void forgetWalkIn(PendingReturn.WalkIn w) {
+        for (int i = 0; i < walkIns.length; i++) if (walkIns[i] == w) { walkIns[i] = null; walkInRefs[i] = null; }
     }
 
     private static String visitKey(PendingReturn visit, LocalDate today) {
-        return today + "/" + visit.getVisitNo(); // a walk-in has the empty number
+        String no = visit.getVisitNo();
+        return today + "/" + (no.isEmpty() ? "walkin-" + visit.walkIn.no : no); // an unnumbered walk-in never matches
     }
 
     // ---- routes (all run while holding the app's lock) ----
@@ -383,6 +408,7 @@ class StaffApi {
         final String[] confirmed = body.strings("confirmReplace", "confirmReplace must be a list of container IDs.");
         final VisitPlan[] asked = new VisitPlan[1];
         // "AI used" only if this server really returned AI questions for this visit
+        bindWalkIn(visit, body);
         String key = visitKey(visit, today);
         boolean aiShown = body.bool("aiQuestionsShown", false) && key.equals(aiVisit);
         VisitResult r;
@@ -402,6 +428,7 @@ class StaffApi {
                     "\"replacements\":" + replacements(asked[0]) + ",\"confirmReplace\":" + strings(newIds(asked[0]))).json);
         }
         if (key.equals(aiVisit)) aiVisit = null;
+        if (visit.getVisitNo().isEmpty()) forgetWalkIn(visit.walkIn);
         String[] records = new String[r.records.length];
         for (int i = 0; i < records.length; i++) records[i] = record(r.records[i]);
         String[] incidents = new String[r.incidents.length];

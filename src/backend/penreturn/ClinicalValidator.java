@@ -6,11 +6,6 @@ package penreturn;
  */
 public class ClinicalValidator {
 
-    // Forbidden clinical terms that the AI must never suggest to a patient
-    private static final String[] FORBIDDEN_WORDS = new String[]{
-        "increase", "decrease", "stop", "skip", "switch"
-    };
-
     /**
      * Privacy compliance helper: masks any 12-digit NRIC-like sequence (with or without hyphens)
      * using manual character scanning (pure loops, no regex).
@@ -111,7 +106,7 @@ public class ClinicalValidator {
     }
 
     // Advice words in bm, zh and ta (stop, increase, decrease, skip, change, dose) plus number words, which an
-    // AI-written question must never contain. The English words are checked in validateAndExtractLines.
+    // AI-written question must never contain. Counselling lines use isDirectiveAdvice instead.
     private static final String[] ADVICE_WORDS = {
         "hentikan", "berhenti", "tingkatkan", "kurangkan", "langkau", "tukar", "dos ",
         "停", "增加", "减少", "跳过", "改用", "剂量", "三", "两", "二", "四", "五", "十",
@@ -177,62 +172,153 @@ public class ClinicalValidator {
         return s.replace('|', '/');
     }
 
+    // ---- counselling filter: directive advice about dose changes, stopping, skipping or switching (en, bm) ----
+    // Deliberately narrower than spec 5.7 (user decision): a plain history question may use these words.
+    // A sentence with an action word passes only when it is such a question; anything unsure is rejected.
+
+    // Word forms: matched anywhere inside a word (stopping, menghentikan, dikurangkan). nambah, ningkat, ngurang,
+    // nukar, nangguh and nurun are the forms where the Malay prefix swallows the first letter.
+    private static final String[] ADVICE_STEMS = {
+        "increas", "decreas", "reduc", "adjust", "stop", "skip", "switch", "discontinu", "doubl", "halv", "lower",
+        "fewer", "tambah", "nambah", "tingkat", "ningkat", "naik", "kurang", "ngurang", "turun", "nurun", "henti", "langkau",
+        "tangguh", "nangguh", "tukar", "nukar", "ubah", "ganti", "laras", "suaikan", "separuh", "tinggal", "ninggal", "beralih",
+        "ngelak", "dielak"};
+    // Matched only at the start of a word: "vomit", "household" and "selaku" are not advice.
+    private static final String[] ADVICE_PREFIXES = {"paus", "hold", "withh", "omit", "miss", "avoid", "ceas", "half", "elak"};
+    private static final String[] ADVICE_PHRASES = {
+        "take more", "take less", "inject more", "inject less", "use more", "use less", "do not take", "don't take",
+        "do not use", "don't use", "do not inject", "don't inject", "never use", "never take", "never inject", "not continue",
+        "quit", "quits", "quitting", "leave out", "leaving out", "left out", "go back to", "going back to", "cut down",
+        "cut back", "cut your", "jangan ambil", "jangan guna", "jangan suntik", "tak payah", "tidak perlu"};
+    // "try a different insulin", "use the other pen"
+    private static final String OTHER_PRODUCT =
+        ".* (try|tries|tried|trying|use|uses|used|using) (a |an |the |your )?(another|other|different) (insulin|pen).*";
+    // How a plain history question starts.
+    private static final String[] HISTORY_OPENERS = {
+        "why did", "why was", "why were", "why have you", "why has", "when did", "when was", "when were", "did you",
+        "did your", "did the", "did anyone", "have you", "has your", "has the", "has anyone", "had you", "was your",
+        "was the", "was this", "were you", "were your", "do you ever", "what made you", "what led", "how long ago",
+        "how often", "how many times", "who", "what was the reason", "is there a reason", "were the",
+        "mengapa", "kenapa", "bila", "bilakah", "adakah", "pernahkah", "sudahkah", "apakah sebab", "apa sebab",
+        "siapa", "berapa kerap", "berapa kali"};
+    // Words, word beginnings and phrases that turn a question into a suggestion.
+    private static final String[] SUGGESTION_WORDS = {
+        "should", "shouldn't", "could", "can", "can't", "would", "wouldn't", "will", "won't", "must", "need", "needs",
+        "ought", "may", "might", "shall", "please", "instead", "then", "better", "best", "safe", "safer", "know",
+        "want", "wish", "try", "tries", "tried", "trying", "until", "sehingga",
+        "sila", "jangan", "cuba", "mencuba", "mahu", "mahukah", "nak", "ingin", "akan", "mari", "tolong", "pastikan",
+        "sebaiknya"};
+    private static final String[] SUGGESTION_STEMS = {
+        "consider", "recommend", "advis", "suggest", "think", "thought",
+        "patut", "harus", "perlu", "boleh", "elok", "wajar", "mesti", "pertimbang", "fikir", "terfikir", "cadang",
+        "nasihat", "dinasihat", "disaran", "sarankan"};
+    private static final String[] SUGGESTION_PHRASES = {
+        "did you not", "have you not", "reason not", "reason to", "kenapa tidak", "kenapa tak", "mengapa tidak", "mengapa tak", "lebih baik",
+        "apa kata", "bagaimana kalau"};
+    private static final String[] DOSE_NOUNS = {"dose", "insulin", "medic", " ubat", " dos "};
+    // Polite openings taken off before the checks; what follows must still be a plain history question.
+    private static final String[] LEAD_INS = {
+        "can you tell me", "could you tell me", "can you share with me", "could you share with me", "can you share",
+        "could you share", "bolehkah anda beritahu saya", "bolehkah anda beritahu"};
+    private static final String[] INDIRECT_OPENERS = {"why you", "when you", "how often you", "whether you have", "if you have"};
+    private static final String[] NEGATIONS = {" not ", " never ", "n't ", " still ", " rather than ", " instead ", " tidak ", " tak ", " belum "};
+
+    /** True if the text advises or suggests a dose change, stopping, skipping or switching (English or Malay). */
+    public static boolean isDirectiveAdvice(String text) {
+        if (text == null) return false;
+        String[] sentences = text.toLowerCase().replace('\u2019', '\'').split("(?<=[.!?])|[;:\\n\\u2013\\u2014]| - ");
+        for (int i = 0; i < sentences.length; i++) {
+            String s = words(sentences[i]);
+            boolean polite = false;
+            for (int k = 0; k < LEAD_INS.length && !polite; k++) {
+                if (s.startsWith(" " + LEAD_INS[k] + " ")) {
+                    s = s.substring(LEAD_INS[k].length() + 1);
+                    polite = true;
+                }
+            }
+            if (!hasAction(s)) continue;
+            boolean history = startsWithAny(s, HISTORY_OPENERS) || polite && startsWithAny(s, INDIRECT_OPENERS);
+            if (containsAny(s, NEGATIONS)) history = false; // "why haven't you ... yet?" pushes towards the action
+            if (!sentences[i].trim().endsWith("?") || !history || suggests(s)) return true;
+            // "Did it hurt so stop using it?": a later clause that opens with the action word is an instruction
+            String[] clauses = sentences[i].split(",|\\bso\\b|\\bthen\\b");
+            for (int c = 1; c < clauses.length; c++) {
+                String[] w = words(clauses[c]).trim().split(" ");
+                int first = w.length > 1 && (w[0].equals("and") || w[0].equals("just") || w[0].equals("dan") || w[0].equals("jadi")) ? 1 : 0;
+                if (hasAction(" " + w[first] + " ")) return true;
+            }
+        }
+        return false;
+    }
+
+    /** The words of a text, each with one space on both sides. */
+    private static String words(String s) {
+        return " " + s.replaceAll("[^\\p{L}']+", " ").trim() + " ";
+    }
+
+    private static boolean hasAction(String s) {
+        if (containsAny(s, ADVICE_STEMS) || containsPhrase(s, ADVICE_PHRASES) || s.matches(OTHER_PRODUCT)) return true;
+        for (int i = 0; i < ADVICE_PREFIXES.length; i++) if (s.contains(" " + ADVICE_PREFIXES[i])) return true;
+        return s.contains(" chang") && containsAny(s, DOSE_NOUNS);
+    }
+
+    private static boolean containsPhrase(String s, String[] phrases) {
+        for (int i = 0; i < phrases.length; i++) if (s.contains(" " + phrases[i] + " ")) return true;
+        return false;
+    }
+
+    private static boolean startsWithAny(String s, String[] openers) {
+        for (int i = 0; i < openers.length; i++) if (s.startsWith(" " + openers[i] + " ")) return true;
+        return false;
+    }
+
+    private static boolean suggests(String s) {
+        for (int i = 0; i < SUGGESTION_STEMS.length; i++) if (s.contains(" " + SUGGESTION_STEMS[i])) return true;
+        return containsPhrase(s, SUGGESTION_WORDS) || containsPhrase(s, SUGGESTION_PHRASES);
+    }
+
     /**
-     * Validates that the AI reply contains exactly 3 numbered questions starting with 1./2./3.,
-     * each under 20-25 words, and contains zero forbidden clinical words.
+     * Accepts exactly 3 lines numbered 1 to 3 ("1." or "1)"), each at most 25 words after the number, made only
+     * of questions, with no digit, no "unit(s)" and no directive advice (isDirectiveAdvice). Blank lines are ignored.
      *
      * @param reply Raw extracted AI response text
-     * @return Array of exactly 3 sanitized question strings
-     * @throws AIServiceException if any clinical rule or formatting rule is violated
+     * @return the 3 lines
+     * @throws AIServiceException if any rule is broken
      */
     public static String[] validateAndExtractLines(String reply) throws AIServiceException {
         if (reply == null || reply.trim().isEmpty()) {
             throw new AIServiceException("AI reply was empty or null.");
         }
 
-        // Check for forbidden clinical advice words (case-insensitive word boundary check)
-        String lower = reply.toLowerCase();
-        for (int f = 0; f < FORBIDDEN_WORDS.length; f++) {
-            if (containsWord(lower, FORBIDDEN_WORDS[f])) {
-                throw new AIServiceException("AI reply contained forbidden clinical term: '" + FORBIDDEN_WORDS[f] + "'.");
-            }
-        }
-
-        // Split lines by newline
-        String[] rawLines = splitLines(reply);
+        String[] rawLines = reply.split("\\r?\\n|\\r");
         String[] validQuestions = new String[3];
         int count = 0;
 
         for (int i = 0; i < rawLines.length; i++) {
             String line = rawLines[i].trim();
             if (line.isEmpty()) continue;
-
-            if (count < 3) {
-                // Verify line starts with expected number (1., 2., 3. or 1), 2), 3))
-                String expectedPrefix = (count + 1) + ".";
-                String expectedAltPrefix = (count + 1) + ")";
-                String expectedSpacePrefix = (count + 1) + " ";
-
-                if (!line.startsWith(expectedPrefix) && !line.startsWith(expectedAltPrefix) && !line.startsWith(expectedSpacePrefix)) {
-                    // Normalize if model produced e.g. "1. ..."
-                    if (Character.isDigit(line.charAt(0))) {
-                        // Acceptable digit start
-                    } else {
-                        throw new AIServiceException("AI line " + (count + 1) + " does not start with expected line number: " + line);
-                    }
-                }
-
-                // Verify word count (under 25 words per question)
-                int words = countWords(line);
-                if (words > 25) {
-                    throw new AIServiceException("AI line " + (count + 1) + " exceeded length limit (" + words + " words): " + line);
-                }
-
-                validQuestions[count] = line;
-                count++;
-            } else {
-                throw new AIServiceException("AI reply exceeded the maximum limit of 3 lines.");
+            if (count == 3) throw new AIServiceException("AI reply exceeded the maximum limit of 3 lines.");
+            String number = String.valueOf(count + 1);
+            if (!line.startsWith(number + ".") && !line.startsWith(number + ")")) {
+                throw new AIServiceException("AI line " + number + " does not start with its number.");
             }
+            String question = line.substring(2).trim();
+            if (question.isEmpty()) throw new AIServiceException("AI line " + number + " is empty.");
+            int words = question.split("\\s+").length;
+            if (words > 25) throw new AIServiceException("AI line " + number + " exceeded length limit (" + words + " words).");
+            String[] sentences = question.split("(?<=[.!?])");
+            for (int k = 0; k < sentences.length; k++) {
+                if (!sentences[k].trim().isEmpty() && !sentences[k].trim().endsWith("?")) {
+                    throw new AIServiceException("AI line " + number + " is not a question.");
+                }
+            }
+            if (question.matches(".*\\p{N}.*") || words(question.toLowerCase()).matches(".* units? .*")) {
+                throw new AIServiceException("AI line " + number + " contains a number or a unit.");
+            }
+            if (isDirectiveAdvice(question)) {
+                throw new AIServiceException("AI line " + number + " reads as advice on dose, stopping, skipping or switching.");
+            }
+            validQuestions[count++] = line;
         }
 
         if (count != 3) {
@@ -240,25 +326,5 @@ public class ClinicalValidator {
         }
 
         return validQuestions;
-    }
-
-    private static boolean containsWord(String text, String word) {
-        String[] tokens = text.split("[^a-zA-Z0-9_]+");
-        for (int i = 0; i < tokens.length; i++) {
-            if (tokens[i].equalsIgnoreCase(word)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static int countWords(String s) {
-        if (s == null || s.trim().isEmpty()) return 0;
-        String[] tokens = s.trim().split("\\s+");
-        return tokens.length;
-    }
-
-    private static String[] splitLines(String s) {
-        return s.split("\r?\n");
     }
 }

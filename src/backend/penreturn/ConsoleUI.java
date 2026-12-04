@@ -301,12 +301,13 @@ public class ConsoleUI {
         }
         boolean counselled = reader.readYesNo("Counselled the patient? (Y/N): ");
         boolean aiUsed = false;
-        if (counselled && visit.getGroupCount() > 0 && reader.readYesNo("Get 3 suggested questions from the AI assistant? (Y/N): ")) {
+        if (counselled && reader.readYesNo("Get 3 suggested questions from the AI assistant? (Y/N): ")) {
             try {
                 System.out.println("Please wait: asking the AI assistant...");
                 PenReturnApp.Counselling c = app.counselVisit(pharmacist, visit, today);
                 aiUsed = c.fromAi;
-                if (!c.fromAi) renderer.printWarning("The AI assistant is unavailable; use the checklist.");
+                if (!c.fromAi) renderer.printWarning(visit.isNeedleOnly() ? "Needles only: the AI is not asked; use the checklist."
+                        : "The AI assistant is unavailable; use the checklist.");
                 renderer.renderPanel(c.fromAi ? "AI SUGGESTED QUESTIONS" : "STANDARD 5-STEP CLINICAL COUNSELLING CHECKLIST", c.lines);
                 if (!c.warning.isEmpty()) renderer.printWarning(c.warning);
             } catch (ValidationException e) {

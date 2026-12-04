@@ -54,6 +54,14 @@ public class PendingReturn {
         return ym.compareTo(monthOf(today)) < 0 ? "EXPIRED" : "UNEXPIRED";
     }
 
+    /** The number given to a walk-in. Copies of one walk-in share it so it is allocated once; never read from input. */
+    static final class WalkIn {
+        String day = "", no = "";
+    }
+
+    /** Used only while visitNo is empty: a walk-in is not a pending visit, even once numbered. */
+    WalkIn walkIn = new WalkIn();
+
     private String visitNo = "";
     private String date = "";
     private String language;

@@ -48,9 +48,11 @@ Routes for the staff web screens (S14). Code: `src/backend/penreturn/StaffApi.ja
 | `POST /api/staff/walkin/preview` | `{visit}` | as preview | |
 | `POST /api/staff/walkin/complete` | as complete, `visit` required | as complete; `visitNo` is the new number (may be null) | |
 | `POST /api/staff/visits/{no}/cancel` | `{}` | `{}` | "No pending visit found." |
-| `POST /api/staff/counselling/questions` | `{visitNo}` or `{visit, visitNo?}` | `{source:"ai|checklist", questions:[...], warning}`; uses the first pen group; the reply or failure is logged | 400: "No pending visit found." (any `visitNo` that is not waiting today), "Add a group of pens first.", the visit validation codes; 403 `forbidden` |
+| `POST /api/staff/counselling/questions` | `{visitNo}` or `{visit, visitNo?, walkInRef?}` | `{source:"ai|checklist", questions:[...], warning}`; asks about all pen groups; the reply, rejection or failure is logged; a needles-only visit gets the checklist without an AI call | 400: "No pending visit found." (any `visitNo` that is not waiting today), the visit validation codes; 403 `forbidden` |
 
-Send `aiQuestionsShown:true` only if `source` was `ai`. It is stored only when `counselled` is true and the server's last AI answer in this session was for that visit (same `visitNo`, or a walk-in); completing or logging out forgets it. Call questions and complete with the same `visitNo`. The AI call can take about 13 s: show a waiting state.
+Send `aiQuestionsShown:true` only if `source` was `ai`. It is stored only when `counselled` is true, the visit has pens and the server's last AI answer in this session was for that visit (same `visitNo`, or same walk-in); completing or logging out forgets it. Call questions and complete with the same `visitNo`.
+
+`walkInRef` is a random string (up to 64 characters) the page makes for each new walk-in and sends with its questions and `walkin/complete` calls. The server gives that walk-in one `V-nnn` number from the daily counter, at counselling or completion; without a ref every call is a new walk-in. The number is never a pending visit. The AI call can take about 13 s: show a waiting state.
 
 ## Returns and containers
 

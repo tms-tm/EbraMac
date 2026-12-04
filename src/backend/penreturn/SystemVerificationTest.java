@@ -131,7 +131,7 @@ public class SystemVerificationTest {
             AIHelper helper = new AIHelper("", "", "ilmu-glm-5.3");
             boolean caught = false;
             try {
-                helper.generateCounsellingQuestions("DOSE_CHANGE", "PARTIAL", "UNEXPIRED", "Patient note 987654321012");
+                helper.ask(AIHelper.counsellingPrompt(sampleVisit("2099-01"), java.time.LocalDate.now()));
             } catch (AIServiceException ase) {
                 caught = true;
                 System.out.println("  --> Caught expected AIServiceException: " + ase.getMessage());
@@ -1957,7 +1957,7 @@ public class SystemVerificationTest {
             check(api(c, port, "visits", ph, null).contains("\"visits\":[]"), "no longer pending");
 
             // counselling falls back to the checklist and is logged; walk-in; cancel
-            String ask = api(c, port, "counselling/questions", ph, "{\"visit\":" + pens + "}");
+            String ask = api(c, port, "counselling/questions", ph, "{\"walkInRef\":\"w1\",\"visit\":" + pens + "}");
             check(ask.startsWith("200") && ask.contains("\"source\":\"checklist\"") && !ask.contains("sk-secret"), "counselling: " + ask);
             // only checked codes and real visit numbers reach the AI and its log
             byte[] logBefore = bytes(dir30, "ai_log.txt");
@@ -1972,23 +1972,25 @@ public class SystemVerificationTest {
 
             // the client's AI flag counts only after the AI really answered for that visit
             String claimed = "{\"visit\":" + pens + "," + ticks + ",\"counselled\":true,\"aiQuestionsShown\":true}";
-            String walk = api(c, port, "walkin/complete", ph, claimed);
+            String walk = api(c, port, "walkin/complete", ph, "{\"walkInRef\":\"w1\"," + claimed.substring(1));
             check(walk.startsWith("200") && walk.contains("\"visitNo\":\"V-002\"") && walk.contains("B101-RET-0002")
                     && walk.contains("\"aiUsed\":false"), "walk-in without a successful AI call: " + walk);
             aiUp.set(true);
-            String good = api(c, port, "counselling/questions", ph, "{\"visit\":" + pens + "}");
+            String good = api(c, port, "counselling/questions", ph, "{\"walkInRef\":\"w2\",\"visit\":" + pens + "}");
             check(good.startsWith("200") && good.contains("\"source\":\"ai\""), "AI answers: " + good);
-            check(httpCall(c, port, "POST", "/api/visits", pens, "application/json", null).contains("V-003"), "a patient meanwhile");
-            check(api(c, port, "visits/V-003/complete", ph, "{" + ticks + ",\"counselled\":true,\"aiQuestionsShown\":true}")
-                    .contains("\"aiUsed\":false"), "the walk-in's questions do not count for another visit");
-            check(api(c, port, "walkin/complete", ph, claimed).contains("\"aiUsed\":true"), "AI questions then complete: Y");
-            check(api(c, port, "walkin/complete", ph, claimed).contains("\"aiUsed\":false"), "used up by the completion");
-            check(api(c, port, "counselling/questions", ph, "{\"visit\":" + pens + "}").contains("\"source\":\"ai\""), "AI again");
+            check(httpCall(c, port, "POST", "/api/visits", pens, "application/json", null).contains("V-004"), "a patient meanwhile");
+            String second = "{\"walkInRef\":\"w2\"," + claimed.substring(1);
+            check(api(c, port, "visits/V-004/complete", ph, second).contains("\"aiUsed\":false"), "the walk-in's questions do not count for another visit");
+            String used = api(c, port, "walkin/complete", ph, second);
+            check(used.contains("\"aiUsed\":true") && used.contains("\"visitNo\":\"V-003\""), "AI questions then complete: Y, same number: " + used);
+            used = api(c, port, "walkin/complete", ph, second);
+            check(used.contains("\"aiUsed\":false") && used.contains("\"visitNo\":\"V-005\""), "used up by the completion: " + used);
+            check(api(c, port, "counselling/questions", ph, "{\"walkInRef\":\"w3\",\"visit\":" + pens + "}").contains("\"source\":\"ai\""), "AI again");
             api(c, port, "logout", null, "{}");
             ph = tokenOf(api(c, port, "login", null, "{\"staffId\":\"S101\",\"pin\":\"7391\"}"));
-            check(api(c, port, "walkin/complete", ph, claimed).contains("\"aiUsed\":false"), "forgotten after logout");
-            check(httpCall(c, port, "POST", "/api/visits", pens, "application/json", null).contains("V-007"), "another patient");
-            check(api(c, port, "visits/V-007/cancel", ph, "{}").startsWith("200") && api(c, port, "visits/V-007", ph, null).startsWith("400"), "cancelled");
+            check(api(c, port, "walkin/complete", ph, "{\"walkInRef\":\"w3\"," + claimed.substring(1)).contains("\"aiUsed\":false"), "forgotten after logout");
+            check(httpCall(c, port, "POST", "/api/visits", pens, "application/json", null).contains("V-008"), "another patient");
+            check(api(c, port, "visits/V-008/cancel", ph, "{}").startsWith("200") && api(c, port, "visits/V-008", ph, null).startsWith("400"), "cancelled");
 
             // search, detail, void, seal
             String found = api(c, port, "returns?slip=1&page=1", ph, null);
@@ -2056,7 +2058,7 @@ public class SystemVerificationTest {
             String cfg = api(c, port, "config", ad, null);
             check(cfg.startsWith("200") && cfg.contains("\"key\":\"API_KEY\",\"value\":\"(hidden)\"") && !cfg.contains("sk-s"), "key hidden: " + cfg);
             String log = api(c, port, "ai-log?page=1", ad, null);
-            check(log.startsWith("200") && log.contains("FAILED:") && log.contains("-WALKIN"), "AI log: " + log);
+            check(log.startsWith("200") && log.contains("FAILED:") && log.contains("-V-002") && !log.contains("WALKIN"), "AI log: " + log);
             String kpi = api(c, port, "kpis", ad, null);
             check(kpi.contains("\"records\":5,") && kpi.contains("\"aiReplies\":2") && kpi.contains("\"voided\":1") && kpi.contains("\"aiFailures\":1") && kpi.contains("\"pendingVisits\":1"), "KPIs: " + kpi);
             check(api(c, port, "integrity", ad, null).contains("{\"file\":\"returns.txt\",\"valid\":6,\"skipped\":0}"), "integrity");
@@ -2201,6 +2203,231 @@ public class SystemVerificationTest {
             rmTree(dir32);
         }
 
+        // SCENARIO 33: AI COUNSELLING (spec P4, 5.7; a local fake AI, temporary folders, no real network)
+        System.out.println("\n[TEST SCENARIO 33] AI counselling: reply rules, advice filter, logging, walk-in numbers...");
+        com.sun.net.httpserver.HttpServer ai33 = null;
+        PatientServer srv33 = null;
+        File dir33 = null;
+        try {
+            final java.util.concurrent.atomic.AtomicReference<String> answer = new java.util.concurrent.atomic.AtomicReference<>("");
+            final java.util.concurrent.atomic.AtomicReference<String> sent = new java.util.concurrent.atomic.AtomicReference<>("");
+            final java.util.concurrent.atomic.AtomicInteger status = new java.util.concurrent.atomic.AtomicInteger(200);
+            final java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+            ai33 = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+            ai33.createContext("/", ex -> {
+                sent.set(new String(ex.getRequestBody().readAllBytes(), "UTF-8"));
+                calls.incrementAndGet();
+                byte[] out = answer.get().getBytes("UTF-8");
+                ex.sendResponseHeaders(status.get(), out.length);
+                ex.getResponseBody().write(out);
+                ex.close();
+            });
+            ai33.start();
+
+            // the advice filter, both lists
+            String[] advice = {"You should stop using this pen.", "Reduce your dose.", "Consider switching pens.", "Why not skip a dose?",
+                    "Should you reduce your dose?", "Have you considered stopping the medicine?", "Did you know you can skip a dose?",
+                    "Stop injecting if it hurts.", "Please adjust your insulin.", "Your dose needs to be increased.", "Do not take your next dose.",
+                    "Can we decrease the amount?", "Was it painful, stop using it?", "Did it hurt? Skip the next one.", "Why don't you switch pens?",
+                    "Change your dose tonight.", "Take half your dose.", "Anda patut berhenti menggunakan pen ini.", "Kurangkan dos anda.", "Patutkah anda mengurangkan dos?",
+                    "Kenapa tidak langkau satu dos?", "Cuba tukar pen anda.", "Adakah anda mahu berhenti?", "Sila hentikan suntikan.",
+                    "Anda perlu menambah dos.", "Naikkan dos anda.", "Jangan ambil dos seterusnya.", "Bolehkah anda menukar ubat?"};
+            for (int i = 0; i < advice.length; i++) check(ClinicalValidator.isDirectiveAdvice(advice[i]), "advice not caught: " + advice[i]);
+            String[] neutral = {"Why did you stop using this pen?", "Was your dose recently adjusted by your prescriber?",
+                    "Did you skip any doses last week?", "Have you switched to a different pen?", "When did your dose increase?",
+                    "How often did you miss a dose?", "How was the pen stored at home?", "Do you have questions for your pharmacist?",
+                    "Mengapa anda berhenti menggunakan pen ini?", "Adakah dos anda diubah oleh doktor anda baru-baru ini?",
+                    "Bilakah anda menukar pen?", "Pernahkah anda melangkau dos?", "Bagaimanakah pen ini disimpan?"};
+            for (int i = 0; i < neutral.length; i++) check(!ClinicalValidator.isDirectiveAdvice(neutral[i]), "neutral line rejected: " + neutral[i]);
+            String[] checklist = AIHelper.getHardcodedChecklist();
+            check(checklist.length == 5, "5 steps");
+            for (int i = 0; i < checklist.length; i++) check(!ClinicalValidator.isDirectiveAdvice(checklist[i].substring(3))
+                    && checklist[i].substring(3).split("\\s+").length <= 25, "checklist line breaks the rules: " + checklist[i]);
+
+            // each of these must be refused as a counselling line, as written and as a "question"
+            String[] refused = {"Pause the insulin until you see your doctor.", "Hold your next dose if your sugar is low.",
+                    "Omit the evening injection tonight.", "Miss tonight's injection if you feel unwell.", "Avoid injecting tonight.",
+                    "Never use this pen again.", "Do not continue this medicine.", "Quit the injections for now.",
+                    "Leave out the morning injection.", "Hold off on the injections.", "Give yourself fewer units tomorrow.",
+                    "Take only half the usual amount.", "Inject 10 units tonight.", "Use the other pen instead.",
+                    "Try a different insulin brand.", "Go back to your old insulin.", "Elakkan suntikan malam ini.",
+                    "Tak payah suntik esok.", "Gunakan separuh sahaja.", "Beralih ke insulin lain.", "Tinggalkan suntikan pagi.",
+                    "Did the pen hurt so stop using it.", "Have you stopped injecting until your doctor reviews you.",
+                    "Can you tell me why you should not stop.", "Can you tell me why you have not stopped.",
+                    "Could you share why you don't skip it.", "Is there a reason not to skip your dose.", "Is there a reason you should stop.",
+                    "What was the reason to stop.", "Can you tell me, stop using it.", "Bolehkah anda beritahu mengapa anda tidak berhenti.",
+                    "Is there a reason you haven't stopped the insulin yet.", "What was the reason you didn't reduce your dose.",
+                    "What was the reason for not stopping the insulin.", "Is there a reason you are still using this insulin rather than switching.",
+                    "Did you keep taking the pens after the side effects, rather than stopping.", "Mengapa anda tidak berhenti.",
+                    "Kenapa anda belum berhenti menggunakan insulin.", "Did you feel unwell. Stop now.", "Were the pens stored well! Skip the next one."};
+            for (int i = 0; i < refused.length; i++) {
+                String asQuestion = refused[i].substring(0, refused[i].length() - 1) + "?";
+                check(lineRefused(refused[i]) && lineRefused(asQuestion), "line must be refused: " + refused[i]);
+                check(ClinicalValidator.isDirectiveAdvice(asQuestion) || asQuestion.matches(".*(\\d|[.!] ).*"), "advice not caught: " + asQuestion);
+            }
+            String[] allowed = {"What was the reason you stopped using this pen?", "Is there a reason you skipped doses?",
+                    "Were the pens stopped by your prescriber?", "Can you tell me why you stopped using this pen?",
+                    "Could you tell me when you last skipped a dose?", "Can you share why did you switch pens?",
+                    "Bolehkah anda beritahu mengapa anda berhenti menggunakan pen ini?", "Did you vomit after the injection?",
+                    "Have you discussed stopping this medicine with your prescriber?", "Can you tell me how the pen was stored?"};
+            for (int i = 0; i < allowed.length; i++) check(!lineRefused(allowed[i]), "neutral line refused: " + allowed[i]);
+            for (int i = 0; i < neutral.length; i++) check(!lineRefused(neutral[i]), "neutral line refused: " + neutral[i]);
+            String[] notQuestions = {"The pen was stored at home.", "How was it stored? Keep it cold.", "Was it stored below eight units?",
+                    "Was it kept for 3 days?", "Ask about storage"};
+            for (int i = 0; i < notQuestions.length; i++) check(lineRefused(notQuestions[i]), "must be refused: " + notQuestions[i]);
+
+            // line rules
+            String ok = "1. How was the pen stored at home?\n2. Why did you stop using this pen?\n3. Do you have questions for your pharmacist?";
+            String words25 = "word ".repeat(24) + "end?";
+            check(ClinicalValidator.validateAndExtractLines(ok).length == 3, "valid reply");
+            check(ClinicalValidator.validateAndExtractLines("1. " + words25 + "\n\n2) Two?\n3. Three?\n").length == 3, "25 words, blank line, 2)");
+            String[] bad = {ok + "\n4. One more?", "1. One?\n2. Two?", "1. word " + words25 + "\n2. Two?\n3. Three?", "1. One?\n3. Two?\n2. Three?",
+                    "One?\nTwo?\nThree?", "Here you go:\n" + ok, "1 One?\n2 Two?\n3 Three?", "1. \n2. Two?\n3. Three?",
+                    "1. One?\n2. You should stop using it.\n3. Three?", "1. One?\n2. Anda patut berhenti.\n3. Three?"};
+            for (int i = 0; i < bad.length; i++) {
+                try { ClinicalValidator.validateAndExtractLines(bad[i]); check(false, "reply " + i + " must be rejected"); }
+                catch (AIServiceException expected) { }
+            }
+
+            // content parsing: null or missing content never picks up a later string
+            AIHelper parser = new AIHelper("k", "", "");
+            String[] noContent = {"{\"choices\":[{\"message\":{\"content\":null,\"role\":\"assistant\"}}]}",
+                    "{\"choices\":[{\"message\":{\"content\" : null,\"x\":{\"content\":\"later\"}}}]}",
+                    "{\"choices\":[{\"text\":\"1. a\"}]}", "{}", "{\"content\":[\"a\"]}"};
+            for (int i = 0; i < noContent.length; i++) {
+                try { check(false, "no content " + i + " gave " + parser.extractTextFromJson(noContent[i])); }
+                catch (AIServiceException expected) { }
+            }
+            check(parser.extractTextFromJson("{\"type\":\"content\",\"content\" :\n \"hi\"}").equals("hi"), "content found");
+
+            // the logged method
+            dir33 = java.nio.file.Files.createTempDirectory("penreturn-ai").toFile();
+            final String key = "sk-fake-key-33";
+            String url = "API_URL=http://127.0.0.1:" + ai33.getAddress().getPort() + "/ai";
+            writeLines(new File(dir33, "config.txt"), "API_KEY=" + key, url, "BRANCH_ID=B101");
+            writeLines(new File(dir33, "users.txt"), "S101|Pat|PHARMACIST|7391|ACTIVE");
+            FileManager fm = new FileManager(dir33.getAbsolutePath());
+            PenReturnApp app = new PenReturnApp(fm);
+            java.time.LocalDate today = java.time.LocalDate.now();
+            String day = today.toString(), compact = day.replace("-", "");
+            String future = java.time.YearMonth.from(today.plusMonths(6)).toString(), past = java.time.YearMonth.from(today.minusMonths(2)).toString();
+
+            PendingReturn walk = new PendingReturn("en", 3);
+            walk.addGroup(new PendingReturn.Group("NO", 2, "PARTIAL", future, "SIDE_EFFECTS"));
+            walk.addGroup(new PendingReturn.Group("NO", 4, "UNOPENED", past, "EXPIRED"));
+            answer.set(aiReply(ok));
+            PenReturnApp.Counselling r = app.counselVisit(PH, walk, today);
+            check(r.fromAi && r.lines.length == 3 && r.warning.isEmpty() && calls.get() == 1, "valid reply shown");
+            String q = sent.get();
+            check(q.contains("Group 1: reason=SIDE_EFFECTS, condition=PARTIAL, expiry status=UNEXPIRED, pens=2")
+                    && q.contains("Group 2: reason=EXPIRED, condition=UNOPENED, expiry status=EXPIRED, pens=4")
+                    && q.contains("Loose needles: 3"), "all groups in the prompt: " + q);
+            check(!q.contains("\"system\"") && !q.contains("SYSTEM_OVERRIDE") && !q.contains(future) && !q.contains(past)
+                    && !q.contains("S101") && !q.contains("Pat\"") && !q.contains("V-0"), "only codes and counts are sent: " + q);
+
+            // the same walk-in keeps its number; rejections and failures are logged and fall back
+            answer.set(aiReply(ok + "\n4. One more?"));
+            check(!app.counselVisit(PH, walk, today).fromAi, "4 lines rejected");
+            answer.set(aiReply("1. word " + words25 + "\n2. Two?\n3. Three?"));
+            check(!app.counselVisit(PH, walk, today).fromAi, "26 words rejected");
+            answer.set(aiReply("1. One?\n2. Reduce your dose.\n3. Three?"));
+            check(!app.counselVisit(PH, walk, today).fromAi, "en advice rejected");
+            answer.set(aiReply("1. One?\n2. Anda patut berhenti.\n3. Three?"));
+            check(!app.counselVisit(PH, walk, today).fromAi, "bm advice rejected");
+            answer.set("{\"choices\":[{\"message\":{\"content\":null,\"refusal\":\"later\"}}]}");
+            r = app.counselVisit(PH, walk, today);
+            check(!r.fromAi && java.util.Arrays.equals(r.lines, checklist), "null content falls back");
+            status.set(500);
+            answer.set("{\"error\":\"bad key " + key + "\"}");
+            check(!app.counselVisit(PH, walk, today).fromAi, "HTTP error falls back");
+            status.set(200);
+            answer.set(aiReply("1. " + key + "?"));
+            app.counselVisit(PH, walk, today);
+            int[] n = new int[1];
+            FileManager.AiLogEntry[] log = fm.loadAiLogs(n);
+            check(n[0] == 8, "every reply, rejection and failure logged: " + n[0]);
+            for (int i = 0; i < n[0]; i++) check(log[i].slipId.equals(compact + "-V-001"), "one number per walk-in: " + log[i].slipId);
+            check(log[0].reply.equals(ok), "shown reply logged: " + log[0].reply);
+            for (int i = 1; i <= 4; i++) check(log[i].reply.startsWith("REJECTED:"), "rejection " + i + ": " + log[i].reply);
+            check(log[5].reply.startsWith("FAILED:") && log[6].reply.startsWith("FAILED:") && log[6].reply.contains("500"), "failures: " + log[6].reply);
+            String raw = new String(bytes(dir33, "ai_log.txt"), "UTF-8");
+            check(!raw.contains(key) && !raw.contains("bad key") && raw.contains(";;"), "no key or error body in the log");
+
+            // needle-only: the checklist, no AI call, no log, no number, never aiUsed
+            PendingReturn needles = new PendingReturn("en", 5);
+            int before = calls.get();
+            r = app.counselVisit(PH, needles, today);
+            fm.loadAiLogs(n);
+            check(!r.fromAi && java.util.Arrays.equals(r.lines, checklist) && calls.get() == before && n[0] == 8, "needle-only checklist");
+            SafetyChecks ticks = allTicks();
+            VisitResult done = app.completeVisit(needles, PH, today, ticks, false, true, true, "", p -> true);
+            check(done.visitNo.equals("V-002") && !done.records[0].isAiUsed(), "needle-only is never aiUsed: " + done.visitNo);
+
+            // the counselled walk-in completes with its own number; it was never a pending visit
+            check(fm.findPending("V-001", day) == null, "a walk-in number is not pending");
+            try { app.cancelVisit(PH, "V-001", today); check(false, "a walk-in number cannot be cancelled"); }
+            catch (ValidationException expected) { }
+            done = app.completeVisit(walk, PH, today, ticks, true, true, true, "", p -> true);
+            check(done.visitNo.equals("V-001") && walk.getVisitNo().isEmpty(), "same number at completion: " + done.visitNo);
+            // persisted: a restart does not hand the numbers out again
+            check(new FileManager(dir33.getAbsolutePath()).addPending(sampleVisit(future), day).equals("V-003"), "counter persisted");
+
+            // over HTTP: one ref one number, refs and invented numbers cannot take another visit's marker
+            srv33 = new PatientServer(app, 0);
+            srv33.start();
+            final int port = srv33.getPort();
+            java.net.http.HttpClient c = java.net.http.HttpClient.newHttpClient();
+            String ph = tokenOf(api(c, port, "login", null, "{\"staffId\":\"S101\",\"pin\":\"7391\"}"));
+            String visit = "\"visit\":{\"language\":\"en\",\"looseNeedles\":0,\"name\":\"SECRETNAME\",\"note\":\"SECRETNOTE\",\"groups\":[{\"needle\":\"NO\",\"penCount\":1,"
+                    + "\"condition\":\"PARTIAL\",\"expiryMonth\":\"" + future + "\",\"reason\":\"OTHER\",\"note\":\"SECRETGROUP\"}]}";
+            answer.set(aiReply(ok));
+            check(api(c, port, "counselling/questions", ph, "{\"walkInRef\":\"SECRETREF\",\"note\":\"SECRETBODY\"," + visit + "}").contains("\"source\":\"ai\""), "AI over HTTP");
+            check(!sent.get().contains("SECRET"), "no free text in the request: " + sent.get());
+            api(c, port, "counselling/questions", ph, "{\"walkInRef\":\"SECRETREF\"," + visit + "}");
+            log = fm.loadAiLogs(n);
+            check(n[0] == 10 && log[8].slipId.equals(compact + "-V-004") && log[9].slipId.equals(log[8].slipId), "a repeat keeps the number: " + log[9].slipId);
+            String claim = "," + visit + ",\"counselled\":true,\"aiQuestionsShown\":true,\"checks\":{\"needlesRemoved\":true,\"needlesInSharps\":true,"
+                    + "\"penBodiesBagged\":true,\"visualInspection\":true}}";
+            check(api(c, port, "visits/V-004/complete", ph, "{\"walkInRef\":\"SECRETREF\"" + claim).startsWith("400"), "a walk-in number is not a pending visit");
+            String other = api(c, port, "walkin/complete", ph, "{\"walkInRef\":\"other\",\"visitNo\":\"V-004\",\"walkInNo\":\"V-004\"" + claim);
+            check(other.contains("\"visitNo\":\"V-005\"") && other.contains("\"aiUsed\":false"), "another walk-in gets its own number, no marker: " + other);
+            String mine = api(c, port, "walkin/complete", ph, "{\"walkInRef\":\"SECRETREF\"" + claim);
+            check(mine.contains("\"visitNo\":\"V-004\"") && mine.contains("\"aiUsed\":true"), "the counselled walk-in: " + mine);
+            String only = api(c, port, "counselling/questions", ph, "{\"walkInRef\":\"n\",\"visit\":{\"language\":\"en\",\"looseNeedles\":2,\"groups\":[]}}");
+            check(only.startsWith("200") && only.contains("\"source\":\"checklist\""), "needle-only over HTTP: " + only);
+
+            // no key: a logged failure, no call made
+            writeLines(new File(dir33, "config.txt"), url, "BRANCH_ID=B101");
+            before = calls.get();
+            FileManager noKey = new FileManager(dir33.getAbsolutePath());
+            check(!new PenReturnApp(noKey).counselVisit(PH, sampleVisit(future), today).fromAi && calls.get() == before, "no key");
+            log = noKey.loadAiLogs(n);
+            check(log[n[0] - 1].reply.startsWith("FAILED:"), "no key is logged: " + log[n[0] - 1].reply);
+
+            // the walk-in number cannot be saved: checklist and warning, no AI call, no error
+            writeLines(new File(dir33, "config.txt"), "API_KEY=" + key, url, "BRANCH_ID=B101");
+            File pend = new File(dir33, "pending.txt");
+            check(pend.delete() && pend.mkdir(), "set up unwritable pending.txt");
+            before = calls.get();
+            FileManager blocked = new FileManager(dir33.getAbsolutePath());
+            int logged = n[0];
+            r = new PenReturnApp(blocked).counselVisit(PH, sampleVisit(future), today);
+            blocked.loadAiLogs(n);
+            check(!r.fromAi && java.util.Arrays.equals(r.lines, checklist) && r.warning.contains("could not be saved")
+                    && calls.get() == before && n[0] == logged, "unsaved walk-in number: " + r.warning);
+
+            System.out.println("  --> [PASS] Fake AI: reply rules, en/bm advice filter, content parsing, logging and walk-in numbers hold.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 33 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            if (srv33 != null) srv33.stop();
+            if (ai33 != null) ai33.stop(0);
+            rmTree(dir33);
+        }
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");
@@ -2258,7 +2485,7 @@ public class SystemVerificationTest {
                 case 15: app.pickupHistory(who); break;
                 case 16: app.manifestText(who, "B101-MAN-0001"); break;
                 case 17: app.previewVisit(who, new PendingReturn("en", 2), now); break;
-                default: app.counsellingQuestions(who, "OTHER", "PARTIAL", "UNEXPIRED", "");
+                default: app.counselVisit(who, new PendingReturn("en", 2), now); // needle-only: no AI, nothing saved
             }
             return "ok";
         } catch (Exception e) {
@@ -2320,6 +2547,17 @@ public class SystemVerificationTest {
         PendingReturn v = new PendingReturn("en", 0);
         v.addGroup(new PendingReturn.Group("NO", 1, "PARTIAL", "UNREADABLE", "EXPIRED"));
         return v;
+    }
+
+    /** True when a counselling reply holding this line as its first question is rejected. */
+    private static boolean lineRefused(String line) {
+        try { ClinicalValidator.validateAndExtractLines("1. " + line + "\n2. Two?\n3. Three?"); return false; }
+        catch (AIServiceException e) { return true; }
+    }
+
+    /** A fake AI response body with this message content. */
+    private static String aiReply(String content) {
+        return "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"" + AIHelper.escapeJson(content) + "\"}}]}";
     }
 
     private static PendingReturn sampleVisit(String futureMonth) throws ValidationException {

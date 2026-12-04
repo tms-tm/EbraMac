@@ -6,8 +6,6 @@ import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 
 /**
  * Staff window for PenReturn (Swing). Minimal layout: sign-in card, then a
@@ -38,8 +36,6 @@ public class GuiUI {
     private static final String[] REASON_LABELS = {"Side effects", "Dose changed", "Expired", "No longer needed", "Other"};
     private static final String[] CONDITIONS = {"EMPTY", "PARTIAL", "UNOPENED"};
     private static final String[] CONDITION_LABELS = {"Empty", "Partly used", "Unopened"};
-    private static final String[] EXPIRIES = {"UNEXPIRED", "EXPIRED", "UNKNOWN"};
-    private static final String[] EXPIRY_LABELS = {"Not expired", "Expired", "Not sure"};
 
     public GuiUI() {
         Ui.install();
@@ -212,7 +208,7 @@ public class GuiUI {
     private String[][] navItems() {
         if (isPharmacist()) return new String[][]{
                 {"pending", "Pending visits"}, {"newreturn", "Walk-in return"}, {"containers", "Containers"},
-                {"returns", "Returns"}, {"search", "Search"}, {"counsel", "Counselling"}, {"guide", "Patient guide"}};
+                {"returns", "Returns"}, {"search", "Search"}, {"guide", "Patient guide"}};
         if (isManager()) return new String[][]{
                 {"containers", "Containers"}, {"pickups", "Pickups"}, {"reports", "Reports"}, {"returns", "Returns"}, {"search", "Search"}};
         return new String[][]{ // pending visits are a pharmacist task (spec 4.4), so neither role sees them
@@ -249,7 +245,6 @@ public class GuiUI {
             case "pickups": body = pickupsPage(); break;
             case "returns": body = returnsPage(); break;
             case "search": body = searchPage(); break;
-            case "counsel": body = counsellingPage(); break;
             case "guide": body = guidePage(); break;
             case "reports": body = reportsPage(); break;
             case "overview": body = overviewPage(); break;
@@ -451,11 +446,6 @@ public class GuiUI {
         return Ui.cap(code);
     }
 
-    private static String expiryLabel(String code) {
-        for (int i = 0; i < EXPIRIES.length; i++) if (EXPIRIES[i].equals(code)) return EXPIRY_LABELS[i];
-        return Ui.cap(code);
-    }
-
     private JPanel kv(String k, String v) {
         JPanel p = Ui.stack(2);
         Ui.add(p, Ui.muted(k));
@@ -485,6 +475,7 @@ public class GuiUI {
         PendingReturn v = new PendingReturn(from == null ? "en" : from.getLanguage(), from == null ? 0 : from.getLooseNeedles());
         if (from == null) return v;
         v.setVisit(from.getVisitNo(), from.getDate());
+        v.walkIn = from.walkIn;
         for (int i = 0; i < from.getGroupCount(); i++) {
             PendingReturn.Group g = from.getGroup(i);
             try { v.addGroup(new PendingReturn.Group(g.needle, g.penCount, g.condition, g.expiryMonth, g.reason)); }
@@ -538,7 +529,7 @@ public class GuiUI {
         final JPanel form = Ui.stack(16);
 
         if (walkIn) {
-            Ui.add(form, Ui.notice("Walk-in return", "Add the pens and loose needles the patient brought. The visit number is given when it is completed.",
+            Ui.add(form, Ui.notice("Walk-in return", "Add the pens and loose needles the patient brought. The visit number is given at counselling or completion.",
                     Ui.ACCENT_DARK, Ui.ACCENT_SOFT));
         } else {
             Ui.add(form, Ui.notice("Pending visit " + visit.getVisitNo(),
@@ -680,40 +671,21 @@ public class GuiUI {
         refresh[0].run();
 
         ask.addActionListener(e -> {
-            if (visit.getGroupCount() == 0) { fail("Add a group of pens first."); return; }
-            final PendingReturn.Group g0 = visit.getGroup(0);
-            final String r = g0.reason, c = g0.condition, x = g0.expiryStatus(LocalDate.now());
+            final PendingReturn asked = copyVisit(visit); // the form may change while the AI answers
             ask.setEnabled(false);
-            aiOut.setText("Asking the AI assistant…");
-            new SwingWorker<String[], Void>() {
-                boolean fromAi = true;
-                String problem = "";
-                @Override protected String[] doInBackground() {
-                    try {
-                        String[] q = app.counsellingQuestions(staff, r, c, x, "");
-                        try {
-                            app.getFileManager().appendAiLog(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
-                                    app.generateSlipId(), "Reason=" + r + ", Cond=" + c + ", Exp=" + x, q[0] + "\n" + q[1] + "\n" + q[2]);
-                        } catch (java.io.IOException ioe) {
-                            problem = "The AI audit log could not be saved: " + ioe.getMessage();
-                        }
-                        return q;
-                    } catch (AIServiceException | ValidationException ex) {
-                        fromAi = false;
-                        problem = ex.getMessage();
-                        return AIHelper.getHardcodedChecklist();
-                    }
+            aiOut.setText("Asking the AI assistant\u2026");
+            new SwingWorker<PenReturnApp.Counselling, Void>() {
+                @Override protected PenReturnApp.Counselling doInBackground() throws ValidationException {
+                    return app.counselVisit(staff, asked, LocalDate.now());
                 }
                 @Override protected void done() {
                     try {
-                        String[] lines = get();
-                        StringBuilder sb = new StringBuilder();
-                        sb.append(fromAi ? "<b>Suggested questions</b><br>" : "<b>AI unavailable, use the standard checklist</b><br>");
-                        for (int i = 0; i < lines.length; i++) sb.append(Ui.esc(lines[i])).append("<br>");
-                        aiOut.setText("<html><div style='width:560px'>" + sb + "</div></html>");
-                        if (fromAi) { aiUsed[0] = true; counselled.setSelected(true); }
+                        PenReturnApp.Counselling c = get();
+                        aiOut.setText(counsellingHtml(c, asked.isNeedleOnly(), 560));
+                        aiUsed[0] = c.fromAi;
+                        if (c.fromAi) counselled.setSelected(true);
                     } catch (Exception ex) {
-                        aiOut.setText("Could not get questions: " + ex.getMessage());
+                        aiOut.setText(counsellingError(ex, 560));
                     }
                     ask.setEnabled(true);
                 }
@@ -1116,58 +1088,20 @@ public class GuiUI {
     }
 
     // =====================================================================
-    // COUNSELLING (without a return)
+    // COUNSELLING OUTPUT
     // =====================================================================
 
-    private JComponent counsellingPage() {
-        JPanel card = Ui.card(new BorderLayout());
-        JPanel s = Ui.stack(14);
-        final Ui.Choice reason = new Ui.Choice(REASONS, REASON_LABELS);
-        final Ui.Choice cond = new Ui.Choice(CONDITIONS, CONDITION_LABELS);
-        final Ui.Choice exp = new Ui.Choice(EXPIRIES, EXPIRY_LABELS);
-        final JTextArea note = Ui.area(2);
-        Ui.add(s, Ui.labelled("Reason", reason));
-        Ui.add(s, Ui.labelled("Condition", cond));
-        Ui.add(s, Ui.labelled("Expiry", exp));
-        Ui.add(s, Ui.labelled("Note (optional)", new JScrollPane(note)));
-        final JPanel referral = Ui.notice("Refer to prescriber",
-                "Side effects: refer the patient to their prescribing clinician. Do not advise dose changes.", Ui.WARN, Ui.WARN_SOFT);
-        referral.setVisible(false);
-        Ui.add(s, referral);
-        reason.onChange(() -> { referral.setVisible("SIDE_EFFECTS".equals(reason.getValue())); s.revalidate(); });
-        final JButton ask = Ui.primary("Suggest 3 questions");
-        final JLabel out = Ui.para("", 600);
-        Ui.add(s, ask);
-        Ui.add(s, out);
-        card.add(s);
-        ask.addActionListener(e -> {
-            final String r = reason.getValue(), c = cond.getValue(), x = exp.getValue();
-            if (r == null || c == null || x == null) { fail("Choose the reason, condition and expiry first."); return; }
-            ask.setEnabled(false);
-            out.setText("Asking the AI assistant…");
-            new SwingWorker<String, Void>() {
-                @Override protected String doInBackground() {
-                    try {
-                        String[] q = app.counsellingQuestions(staff, r, c, x,
-                                ClinicalValidator.maskSensitiveNumbers(note.getText().trim()));
-                        return "<b>Suggested questions</b><br>" + Ui.esc(q[0]) + "<br>" + Ui.esc(q[1]) + "<br>" + Ui.esc(q[2]);
-                    } catch (AIServiceException | ValidationException ex) {
-                        String[] f = AIHelper.getHardcodedChecklist();
-                        StringBuilder sb = new StringBuilder("<b>AI unavailable, use the standard checklist</b><br>");
-                        for (int i = 0; i < f.length; i++) sb.append(Ui.esc(f[i])).append("<br>");
-                        return sb.toString();
-                    }
-                }
-                @Override protected void done() {
-                    try { out.setText("<html><div style='width:600px'>" + get() + "</div></html>"); } catch (Exception ignored) { }
-                    ask.setEnabled(true);
-                }
-            }.execute();
-        });
-        JPanel holder = new JPanel(new BorderLayout());
-        holder.setOpaque(false);
-        holder.add(card, BorderLayout.NORTH);
-        return page("Counselling", "Get adherence questions without recording a return.", Ui.scroll(holder));
+    private static String counsellingHtml(PenReturnApp.Counselling c, boolean needleOnly, int width) {
+        StringBuilder sb = new StringBuilder(c.fromAi ? "<b>Suggested questions</b><br>"
+                : needleOnly ? "<b>Needles only, use the standard checklist</b><br>" : "<b>AI unavailable, use the standard checklist</b><br>");
+        for (int i = 0; i < c.lines.length; i++) sb.append(Ui.esc(c.lines[i])).append("<br>");
+        if (!c.warning.isEmpty()) sb.append(Ui.esc(c.warning));
+        return "<html><div style='width:" + width + "px'>" + sb + "</div></html>";
+    }
+
+    private static String counsellingError(Exception ex, int width) {
+        Throwable t = ex.getCause() != null ? ex.getCause() : ex;
+        return "<html><div style='width:" + width + "px'>Could not get questions: " + Ui.esc(String.valueOf(t.getMessage())) + "</div></html>";
     }
 
     // =====================================================================
