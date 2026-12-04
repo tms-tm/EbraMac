@@ -468,7 +468,7 @@ public class GuiUI {
 
     // =====================================================================
     // COMPLETE A VISIT (a pending visit, or a walk-in the pharmacist builds)
-    // Nothing is sealed or saved until "Complete visit" and the replacement confirmation.
+    // Nothing is sealed or saved until "Complete return" and the replacement confirmation.
     // =====================================================================
 
     private static PendingReturn copyVisit(PendingReturn from) {
@@ -596,6 +596,45 @@ public class GuiUI {
         counsel.add(cs);
         Ui.add(form, counsel);
 
+        // 4. Complete: the last step, at the bottom of the page
+        final JButton save = Ui.primary("Complete return");
+        final JLabel next = Ui.muted(" ");
+        JPanel finish = Ui.card(new BorderLayout());
+        JPanel fs = Ui.stack(8);
+        Ui.add(fs, Ui.heading("4  Complete"));
+        Ui.add(fs, next);
+        JPanel saveRow = Ui.row(8);
+        saveRow.add(save);
+        Ui.add(fs, saveRow);
+        finish.add(fs);
+        Ui.add(form, finish);
+
+        // The steps open in order. Java still checks everything again on completion.
+        final SafetyChecks[] needed = {null}; // null until step 1 can be saved
+        final boolean[] asking = {false};
+        final int[] drawn = {0}; // raised on every change to step 1: an AI answer belongs to one version
+        final Runnable gate = () -> {
+            SafetyChecks need = needed[0];
+            boolean one = need != null;
+            tRemoved.setEnabled(one && need.needlesRemoved);
+            tInSharps.setEnabled(one && need.needlesInSharps);
+            tBagged.setEnabled(one && need.penBodiesBagged);
+            tWhole.setEnabled(one && need.wholePenInSharps);
+            tLook.setEnabled(one);
+            incident.setEnabled(one);
+            String missing = one ? ticked(ticks).firstMissing(need) : null;
+            boolean two = one && missing == null;
+            counselled.setEnabled(two);
+            notice.setEnabled(two);
+            ask.setEnabled(two && !asking[0]);
+            boolean three = two && (!referral.isVisible() || notice.isSelected());
+            save.setEnabled(three);
+            next.setText(!one ? "Finish step 1: what is returned." : !two ? "Finish step 2. " + missing
+                    : !three ? "Finish step 3: read the referral notice and tick it." : "All steps done.");
+        };
+        for (int i = 0; i < ticks.length; i++) ticks[i].addItemListener(e -> gate.run());
+        notice.addItemListener(e -> gate.run());
+
         // Redraws the group list, the bin preview and which ticks apply.
         final Runnable[] refresh = new Runnable[1];
         refresh[0] = () -> {
@@ -653,11 +692,16 @@ public class GuiUI {
                 preview.setForeground(Ui.DANGER);
             }
             preview.setText(text);
-            tRemoved.setEnabled(need == null || need.needlesRemoved);
-            tInSharps.setEnabled(need == null || need.needlesInSharps);
-            tBagged.setEnabled(need == null || need.penBodiesBagged);
-            tWhole.setEnabled(need == null || need.wholePenInSharps);
             attachedBox.setVisible(attached);
+            needed[0] = need;
+            // what was returned changed (or is being drawn): the later steps are ticked again
+            for (int i = 0; i < ticks.length; i++) ticks[i].setSelected(false);
+            notice.setSelected(false);
+            drawn[0]++;
+            counselled.setSelected(false);
+            aiUsed[0] = false;
+            aiOut.setText("");
+            gate.run();
             form.revalidate();
             form.repaint();
         };
@@ -672,6 +716,8 @@ public class GuiUI {
 
         ask.addActionListener(e -> {
             final PendingReturn asked = copyVisit(visit); // the form may change while the AI answers
+            final int mine = drawn[0];
+            asking[0] = true;
             ask.setEnabled(false);
             aiOut.setText("Asking the AI assistant\u2026");
             new SwingWorker<PenReturnApp.Counselling, Void>() {
@@ -681,25 +727,22 @@ public class GuiUI {
                 @Override protected void done() {
                     try {
                         PenReturnApp.Counselling c = get();
-                        aiOut.setText(counsellingHtml(c, asked.isNeedleOnly(), 560));
-                        aiUsed[0] = c.fromAi;
-                        if (c.fromAi) counselled.setSelected(true);
+                        if (mine == drawn[0]) {
+                            aiOut.setText(counsellingHtml(c, asked.isNeedleOnly(), 560));
+                            aiUsed[0] = c.fromAi;
+                            if (c.fromAi && counselled.isEnabled()) counselled.setSelected(true);
+                        }
                     } catch (Exception ex) {
-                        aiOut.setText(counsellingError(ex, 560));
+                        if (mine == drawn[0]) aiOut.setText(counsellingError(ex, 560));
                     }
-                    ask.setEnabled(true);
+                    asking[0] = false;
+                    gate.run();
                 }
             }.execute();
         });
 
-        JButton save = Ui.primary("Complete visit");
         save.addActionListener(e -> {
-            SafetyChecks sc = new SafetyChecks();
-            sc.needlesRemoved = tRemoved.isSelected();
-            sc.needlesInSharps = tInSharps.isSelected();
-            sc.penBodiesBagged = tBagged.isSelected();
-            sc.wholePenInSharps = tWhole.isSelected();
-            sc.visualInspection = tLook.isSelected();
+            SafetyChecks sc = ticked(ticks);
             boolean hasAttached = false; // the note box is hidden otherwise: ignore anything left in it
             for (int i = 0; i < visit.getGroupCount(); i++) if ("YES".equals(visit.getGroup(i).needle)) hasAttached = true;
             completeFromPage(visit, sc, notice.isSelected(), counselled.isSelected(), aiUsed[0] && counselled.isSelected(),
@@ -729,7 +772,18 @@ public class GuiUI {
         wrap.add(limit, BorderLayout.WEST);
         JScrollPane sp = Ui.scroll(wrap);
         return page(walkIn ? "Walk-in return" : "Visit " + visit.getVisitNo(),
-                "Check the details, tick the safety checks, then complete.", sp, back, cancel, save);
+                "Work through steps 1 to 4 in order.", sp, back, cancel);
+    }
+
+    /** The ticks in page order: removed, in sharps, bagged, whole pen, visual inspection. */
+    private static SafetyChecks ticked(JCheckBox[] t) {
+        SafetyChecks sc = new SafetyChecks();
+        sc.needlesRemoved = t[0].isSelected();
+        sc.needlesInSharps = t[1].isSelected();
+        sc.penBodiesBagged = t[2].isSelected();
+        sc.wholePenInSharps = t[3].isSelected();
+        sc.visualInspection = t[4].isSelected();
+        return sc;
     }
 
     private void completeFromPage(PendingReturn visit, SafetyChecks checks, boolean notice, boolean counselled,

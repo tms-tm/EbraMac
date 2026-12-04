@@ -241,8 +241,8 @@ public class SpeechMatcher {
             case "state": return join(STATE, BACK, REPEAT, START_OVER);
             case "year": return join(years(today.getYear()), CANT_READ, BACK, REPEAT, START_OVER);
             case "month": return join(months(), BACK, REPEAT, START_OVER);
-            case "reason": return join(REASONS, BACK, REPEAT, START_OVER);
-            case "reason_empty": return join(without(REASONS, "EXPIRED"), BACK, REPEAT, START_OVER);
+            case "reason": return join(REASONS, NEXT, BACK, REPEAT, START_OVER);
+            case "reason_empty": return join(without(REASONS, "EXPIRED"), NEXT, BACK, REPEAT, START_OVER);
             case "more": return join(MORE, BACK, REPEAT, START_OVER);
             case "loose": return join(numbers(0, 100, "needle|needles", "jarum|batang"), NEXT, BACK, REPEAT, START_OVER);
             case "loose_only": return join(numbers(1, 100, "needle|needles", "jarum|batang"), NEXT, BACK, REPEAT, START_OVER);

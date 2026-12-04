@@ -22,6 +22,8 @@ const TXT = {
   unsure: ['Not sure', 'Tidak pasti', '不确定', 'உறுதியாகத் தெரியவில்லை'],
   count_q: ['How many pens like this?', 'Berapa banyak pen yang sama?', '这样的笔有几支？', 'இது போன்ற எத்தனை பேனாக்கள்?'],
   count_hint: ['Count only pens that are the same as each other.', 'Kira pen yang serupa antara satu sama lain sahaja.', '请只数彼此相同的笔。', 'ஒன்றுபோல் இருக்கும் பேனாக்களை மட்டும் எண்ணுங்கள்.'],
+  num_hint: ['Tap the number to type it.', 'Ketik nombor untuk menaipnya.', '点击数字即可直接输入。', 'எண்ணைத் தட்டி நேரடியாக உள்ளிடுங்கள்.'],
+  num_range: ['Enter a number from {min} to {max}.', 'Masukkan nombor dari {min} hingga {max}.', '请输入 {min} 到 {max} 之间的数字。', '{min} முதல் {max} வரை உள்ள எண்ணை உள்ளிடுங்கள்.'],
   next: ['Next', 'Seterusnya', '下一步', 'அடுத்து'],
   more_pens: ['More pens', 'Tambah pen', '增加', 'கூட்டு'],
   fewer_pens: ['Fewer pens', 'Kurangkan pen', '减少', 'குறை'],
@@ -247,30 +249,45 @@ view.needle = e => {
       choice(t(k), S.draft.needle === v, () => { S.draft.needle = v; go('count', e.gi); }, v)))];
 };
 
-/* Stepper: [-] number [+], optional [-10] [+10] row. Buttons disable at the limits. */
-function stepper(value, set, min, max, lessKey, moreKey, ten) {
-  const num = h('div', { class: 'num', 'aria-hidden': 'true' }, String(value));
+/* Stepper: [-] number [+], optional [-10] [+10] row. The number can also be typed. Buttons disable at the limits.
+   A typed number outside the limits is never changed silently: it is refused and Next stays off. */
+function stepper(value, set, min, max, lessKey, moreKey, ten, next) {
+  const num = h('input', { class: 'num', type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: '3', 'aria-label': t('num_hint') });
+  const bad = h('p', { class: 'alert', role: 'alert' });
+  bad.hidden = true;
+  num.value = value;
+  const valid = ok => { bad.hidden = ok; bad.textContent = ok ? '' : t('num_range', { min, max }); num.setAttribute('aria-invalid', String(!ok)); next.disabled = !ok; };
+  num.addEventListener('focus', () => num.select());
+  num.addEventListener('input', () => {
+    clearSuggestion();
+    num.value = num.value.replace(/\D/g, '');
+    const v = Number(num.value), ok = num.value !== '' && v >= min && v <= max;
+    if (ok) { value = v; set(value); live.textContent = value; sync(); }
+    if (num.value === '') { bad.hidden = true; next.disabled = true; } else valid(ok);
+  });
+  num.addEventListener('blur', () => { if (num.value === '') { num.value = value; valid(true); } });
+  num.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !next.disabled) { ev.preventDefault(); next.click(); } });
   const live = h('span', { class: 'sr', role: 'status' }, String(value));
   const mk = (label, aria, d) => h('button', { type: 'button', class: 'btn', 'aria-label': aria, onclick: () => { clearSuggestion(); upd(d); } }, label);
   const btns = [[mk('−', t(lessKey), -1), -1], [mk('+', t(moreKey), 1), 1]];
   if (ten) btns.push([mk('−10', t(lessKey) + ' (10)', -10), -10], [mk('+10', t(moreKey) + ' (10)', 10), 10]);
   function upd(d) {
     value = Math.max(min, Math.min(max, value + d));
-    set(value); num.textContent = value; live.textContent = value; sync();
+    set(value); num.value = value; live.textContent = value; valid(true); sync();
   }
   function sync() { for (const [b, d] of btns) b.disabled = d < 0 ? value + d < min && value <= min : value + d > max && value >= max; }
   sync();
   setStep = v => upd(v - value);
-  return [h('div', { class: 'stepper' }, btns[0][0], num, btns[1][0]), live,
-    ten ? h('div', { class: 'quick' }, btns[2][0], btns[3][0]) : null];
+  return [h('p', { class: 'hint' }, t('num_hint')), h('div', { class: 'stepper' }, btns[0][0], num, btns[1][0]), bad, live,
+    ten ? h('div', { class: 'quick' }, btns[2][0], btns[3][0]) : null, next];
 }
 
 view.count = e => {
   loadDraft(e.gi);
   if (!S.draft.penCount) S.draft.penCount = 1;
   return [kicker(e.gi), h1(t('count_q')), h('p', { class: 'hint' }, t('count_hint')),
-    stepper(S.draft.penCount, v => { S.draft.penCount = v; }, 1, 20, 'fewer_pens', 'more_pens', false),
-    h('button', { type: 'button', class: 'btn primary', 'data-opt': 'next', onclick: () => go('state', e.gi) }, t('next'))];
+    stepper(S.draft.penCount, v => { S.draft.penCount = v; }, 1, 20, 'fewer_pens', 'more_pens', false,
+      h('button', { type: 'button', class: 'btn primary', 'data-opt': 'next', onclick: () => go('state', e.gi) }, t('next')))];
 };
 
 view.state = e => {
@@ -297,8 +314,17 @@ view.year = e => {
   const cur = /^\d{4}-/.test(S.draft.expiryMonth || '') ? +S.draft.expiryMonth.slice(0, 4) : null;
   return [kicker(e.gi), takeErr(), h1(t('year_q')), h('p', { class: 'hint' }, t('year_hint')),
     h('div', { class: 'grid', style: 'margin-bottom:18px' }, years.map(y => choice(String(y), cur === y, () => go('month', e.gi, { year: y }), 'y' + y))),
-    choice(t('cant_read'), S.draft.expiryMonth === 'UNREADABLE', () => { S.draft.expiryMonth = 'UNREADABLE'; go('reason', e.gi); }, 'cant_read')];
+    choice(t('cant_read'), S.draft.expiryMonth === 'UNREADABLE', () => { S.draft.expiryMonth = 'UNREADABLE'; if (S.draft.reason === 'EXPIRED') delete S.draft.reason; go('reason', e.gi); }, 'cant_read')];
 };
+
+/* A past expiry month preselects "Expired" (the patient can still change it). A pen is valid to the end of its month.
+   Only a screen default: Java still checks the answer. */
+function suggestReason(month) {
+  const now = new Date();
+  const past = month < now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  if (past && !S.draft.reason) S.draft.reason = 'EXPIRED';
+  else if (!past && S.draft.reason === 'EXPIRED') delete S.draft.reason;
+}
 
 view.month = e => {
   loadDraft(e.gi);
@@ -306,7 +332,7 @@ view.month = e => {
   return [kicker(e.gi), h1(t('month_q') + ' (' + e.year + ')'),
     h('div', { class: 'grid' }, TXT.months[li()].map((m, i) => {
       const v = e.year + '-' + String(i + 1).padStart(2, '0');
-      return choice(m, sel === v, () => { S.draft.expiryMonth = v; go('reason', e.gi); }, 'm' + (i + 1));
+      return choice(m, sel === v, () => { S.draft.expiryMonth = v; suggestReason(v); go('reason', e.gi); }, 'm' + (i + 1));
     }))];
 };
 
@@ -314,14 +340,16 @@ view.reason = e => {
   loadDraft(e.gi);
   const opts = ['SIDE_EFFECTS', 'DOSE_CHANGE', 'EXPIRED', 'NO_LONGER_NEEDED', 'OTHER']
     .filter(r => !(r === 'EXPIRED' && S.draft.condition === 'EMPTY'));
+  const pick = r => {
+    S.draft.reason = r;
+    S.groups[e.gi] = Object.assign({}, S.draft);
+    if (S.toSummary) go('summary');
+    else if (S.groups.length < MAX_GROUPS) go('more', e.gi);
+    else afterGroups();
+  };
   return [kicker(e.gi), takeErr(), h1(t('reason_q')),
-    h('div', { class: 'stack' }, opts.map(r => choice(t(r), S.draft.reason === r, () => {
-      S.draft.reason = r;
-      S.groups[e.gi] = Object.assign({}, S.draft);
-      if (S.toSummary) go('summary');
-      else if (S.groups.length < MAX_GROUPS) go('more', e.gi);
-      else afterGroups();
-    }, r)))];
+    h('div', { class: 'stack' }, opts.map(r => choice(t(r), S.draft.reason === r, () => pick(r), r))),
+    opts.includes(S.draft.reason) && h('button', { type: 'button', class: 'btn primary', 'data-opt': 'next', onclick: () => pick(S.draft.reason) }, t('next'))];
 };
 
 view.more = () => [
@@ -335,8 +363,8 @@ view.loose = () => {
   const min = S.needleOnly ? 1 : 0;
   if (S.loose < min) S.loose = min;
   return [h1(t(S.needleOnly ? 'loose_q_only' : 'loose_q')), h('p', { class: 'hint' }, t('loose_hint')),
-    stepper(S.loose, v => { S.loose = v; }, min, 100, 'fewer_needles', 'more_needles', true),
-    h('button', { type: 'button', class: 'btn primary', 'data-opt': 'next', onclick: () => { S.looseNeedles = S.loose; go('summary'); } }, t('next'))];
+    stepper(S.loose, v => { S.loose = v; }, min, 100, 'fewer_needles', 'more_needles', true,
+      h('button', { type: 'button', class: 'btn primary', 'data-opt': 'next', onclick: () => { S.looseNeedles = S.loose; go('summary'); } }, t('next')))];
 };
 
 function fmtExpiry(v) {
@@ -655,7 +683,7 @@ function screenText() {
   for (const el of r.querySelectorAll('h1, h2, .visit, .kicker, #md, .rows dt, .rows dd, .note, [data-opt]')) {
     if (!el.disabled) parts.push(el.textContent.replace(/[.\s]+$/, ''));
   }
-  if (!modalOpen() && setStep) parts.push(r.querySelector('.num').textContent, t('v_say_number'));
+  if (!modalOpen() && setStep) parts.push(r.querySelector('.num').value, t('v_say_number'));
   return parts.join('. ');
 }
 
