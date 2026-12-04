@@ -10,6 +10,7 @@ import java.util.concurrent.Semaphore;
  * Patient voice commands (spec 5.7), English and Bahasa Melayu. The page sends what the browser heard and the screen
  * it is on; the option list of each screen lives here, never in the request. Java matches the whole utterance against
  * the tables; only when nothing matches is the AI asked to pick one listed id, which the patient must still confirm.
+ * On the chat screen anything that is not wholly commands is a question for Chatbot, and this class never asks the AI.
  * ai_log lines use slip ID AGENT and hold the language, the screen and the picked id, never what was said.
  * No System.out; never takes the app-wide lock.
  */
@@ -96,7 +97,7 @@ public class SpeechMatcher {
     private static final String[] FILLERS = {"um", "uh", "er", "please", "tolong", "lah", "number", "nombor"};
     private static final String[] JOINERS = {"and then", "and", "then", "lepas itu", "kemudian", "dan", "lalu"};
 
-    /** kind: match, tap, suggest, confirm, dismiss, one_step, urgent or none. */
+    /** kind: match, tap, suggest, confirm, dismiss, one_step, urgent, question (chat screen) or none. */
     static class Result {
         final String kind, id, text;
         Result(String kind, String id, String text) { this.kind = kind; this.id = id; this.text = text; }
@@ -122,17 +123,29 @@ public class SpeechMatcher {
         if (rows == null) throw new ValidationException("Unknown screen.");
         String said = transcript == null ? "" : transcript.replaceAll("\\p{Cf}", "").replaceAll("[\\s\\p{Z}\\p{Cc}]+", " ").trim();
         if (said.isEmpty()) throw new ValidationException("Nothing was heard.");
-        if (Chatbot.isUrgent(ClinicalValidator.words(said.toLowerCase().replace('\u2019', '\'')))) {
-            return new Result("urgent", "", Chatbot.URGENT[l]);
+        if (screen.equals("chat")) {
+            String id = match(rows, l, said);
+            if (id != null) return command(id);
+            // Chatbot handles urgent text, unless the page's cut to a question's length would lose the urgent words
+            String cut = said.substring(0, Math.min(said.length(), Chatbot.MAX_QUESTION));
+            return urgent(said) && !urgent(cut) ? new Result("urgent", "", Chatbot.URGENT[l]) : new Result("question", "", "");
         }
+        if (urgent(said)) return new Result("urgent", "", Chatbot.URGENT[l]);
         if (confirming) {
             String c = match(SUGGESTION, l, said);
             if (c != null && !c.equals(ONE_STEP)) return new Result(c, "", "");
         }
         String id = match(rows, l, said);
+        return id != null ? command(id) : askAi(lang, l, screen, rows, said);
+    }
+
+    private static boolean urgent(String said) {
+        return Chatbot.isUrgent(ClinicalValidator.words(said.toLowerCase().replace('\u2019', '\'')));
+    }
+
+    private static Result command(String id) {
         if (ONE_STEP.equals(id)) return new Result("one_step", "", "");
-        if (id != null) return new Result(contains(TAP_ONLY, id) ? "tap" : "match", id, "");
-        return askAi(lang, l, screen, rows, said);
+        return new Result(contains(TAP_ONLY, id) ? "tap" : "match", id, "");
     }
 
     private Result askAi(String lang, int l, String screen, String[][] rows, String said) {
@@ -248,7 +261,8 @@ public class SpeechMatcher {
             case "loose_only": return join(numbers(1, 100, "needle|needles", "jarum|batang"), NEXT, BACK, REPEAT, START_OVER);
             case "summary": return join(SUBMIT, BACK, REPEAT, START_OVER);
             case "success": return join(DONE, REPEAT, START_OVER);
-            case "fail": return join(BACK, REPEAT, START_OVER);
+            case "fail":
+            case "chat": return join(BACK, REPEAT, START_OVER);
             case "confirm": return join(CONFIRM, REPEAT);
             case "remove": return join(REMOVE, REPEAT);
             case "idle": return join(IDLE, REPEAT);

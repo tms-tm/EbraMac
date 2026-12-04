@@ -420,7 +420,7 @@ view.chat = () => {
   const c = S.chat;
   const box = h('textarea', { id: 'q', class: 'field', rows: '3', maxlength: '200', readonly: c.busy });
   box.value = c.q;
-  box.addEventListener('input', () => { c.q = box.value; });
+  box.addEventListener('input', () => { c.q = box.value; c.typed = true; });
   return [h1(t('chat_title')), h('p', { class: 'hint' }, t('chat_hint')),
     c.err ? h('p', { class: 'alert', role: 'alert' }, c.err) : null,
     h('label', { for: 'q' }, t('chat_label')), box,
@@ -431,9 +431,10 @@ async function sendQuestion() {
   const c = S.chat, mine = sid;
   if (c.busy) return;
   c.reply = null;
+  c.typed = false;
   c.err = c.q.trim() ? '' : t('chat_empty');
-  if (c.err) return show();
-  c.busy = true; say(t('chat_wait')); show();
+  if (c.err) return show(true);
+  c.busy = true; say(t('chat_wait')); show(true);
   const ctl = new AbortController();
   const timeout = setTimeout(() => ctl.abort(), 20000);
   let j = null;
@@ -446,15 +447,17 @@ async function sendQuestion() {
   c.busy = false;
   c.reply = j && j.ok === true && typeof j.text === 'string' ? j : { kind: 'error', text: t('err_see') };
   if (nav[nav.length - 1].n !== 'chat') return; // closed while waiting
-  show();
+  show(true);
   say(c.reply.text);
   const el = document.getElementById('reply');
   el.focus({ preventScroll: true });
   el.scrollIntoView({ block: 'start' });
+  if (mic && !modalKind) speak(c.reply.text);
 }
 
 /* ---------- render ---------- */
-function show() {
+// keepIdle: a redraw that is not the patient's doing (a tap or key has already restarted the countdown)
+function show(keepIdle) {
   const e = nav[nav.length - 1];
   viewNo++; pending = null; setStep = null;
   stopSpeaking();
@@ -479,7 +482,7 @@ function show() {
   window.scrollTo(0, 0);
   clearTimeout(doneTimer);
   if (e.n === 'success') doneTimer = setTimeout(resetAll, DONE_MS);
-  bump();
+  if (keepIdle !== true) bump();
 }
 
 /* Showing the start page ends any staff session (spec 4.1). Failure is ignored: the server also expires it. */
@@ -570,7 +573,7 @@ let mic = false, rec = null, speaking = false, hearing = false, hearTimer, speak
 let modalKind = null, pending = null, setStep = null, viewNo = 0, askingView = -1;
 let speechHolds = true, rereadView = -1; // reading out after unheard speech never holds the idle countdown
 
-const micHere = () => !!SR && micLangs.includes(S.lang) && !!REC_LANG[S.lang] && nav[nav.length - 1].n !== 'chat';
+const micHere = () => !!SR && micLangs.includes(S.lang) && !!REC_LANG[S.lang];
 const modalOpen = () => !document.getElementById('modal').hidden;
 const root = () => document.getElementById(modalOpen() ? 'modal' : 'app');
 // the bar's Start over button counts too (success and fail screens)
@@ -680,7 +683,7 @@ function stopSpeaking() {
 /* The screen's question, rows and options, as shown. */
 function screenText() {
   const r = root(), parts = [];
-  for (const el of r.querySelectorAll('h1, h2, .visit, .kicker, #md, .rows dt, .rows dd, .note, [data-opt]')) {
+  for (const el of r.querySelectorAll('h1, h2, .visit, .kicker, #md, .rows dt, .rows dd, .note:not(#reply), #reply p, .placard, [data-opt]')) {
     if (!el.disabled) parts.push(el.textContent.replace(/[.\s]+$/, ''));
   }
   if (!modalOpen() && setStep) parts.push(r.querySelector('.num').value, t('v_say_number'));
@@ -697,6 +700,7 @@ function screenId() {
 async function heard(transcript) {
   const mine = sid, at = viewNo;
   if (S.sending || askingView === at || !String(transcript).trim()) return;
+  if (screenId() === 'chat' && S.chat.busy) return; // a question is on its way
   askingView = at;
   const ctl = new AbortController();
   const timeout = setTimeout(() => ctl.abort(), 20000);
@@ -709,7 +713,18 @@ async function heard(transcript) {
   clearTimeout(timeout);
   if (askingView === at) askingView = -1;
   if (mine !== sid || at !== viewNo || !mic || S.sending) return; // screen changed, voice off or submitting meanwhile
-  act(j && j.ok === true ? j : { kind: 'none' });
+  const ok = !!j && j.ok === true;
+  if (screenId() === 'chat' && (!ok || j.kind === 'question')) return dictate(transcript, ok);
+  act(ok ? j : { kind: 'none' });
+}
+/* Chat screen: what was heard goes into the question box. Without a word from the server it waits there for Send. */
+function dictate(transcript, send) {
+  if (S.chat.typed && S.chat.q.trim()) return; // never overwrite what the patient is typing
+  if (!S.chat.spoke) { S.chat.spoke = true; bump(); } // only the first restarts the countdown: room noise must not hold the screen open
+  S.chat.q = String(transcript).replace(/\p{Cf}/gu, '').replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, 200); // cleaned as SpeechMatcher does
+  if (send) return sendQuestion();
+  document.getElementById('q').value = S.chat.q;
+  voiceMsg(t('err_see'));
 }
 function clearSuggestion() {
   pending = null;

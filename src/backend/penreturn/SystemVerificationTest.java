@@ -2950,7 +2950,7 @@ public class SystemVerificationTest {
             check(calls.get() == 0, "Java matches never call the AI: " + calls.get());
             // every phrase of every screen finds exactly its own row (so no two options share one)
             String[] screens = {"start", "mode", "needle", "count", "state", "year", "month", "reason", "reason_empty", "more",
-                    "loose", "loose_only", "summary", "success", "fail", "confirm", "remove", "idle"};
+                    "loose", "loose_only", "summary", "success", "fail", "confirm", "remove", "idle", "chat"};
             for (String s : screens) {
                 String[][] rows = SpeechMatcher.screenRows(s, java.time.LocalDate.now(), all);
                 for (String[] row : rows) {
@@ -2980,6 +2980,19 @@ public class SystemVerificationTest {
                         && SpeechMatcher.match(loose, 0, "one ".repeat(60)) == null, "long utterance");
             }
             check(System.nanoTime() - began < 5_000_000_000L, "long utterances are cheap: " + (System.nanoTime() - began) / 1_000_000 + " ms");
+            // chat screen: only whole commands act; everything else is a question for /api/chat, never the loose-speech AI
+            String[][] chat = {
+                {"en", "go back", "match", "back"}, {"bm", "ulang", "match", "repeat"}, {"en", "start over please", "tap", "start_over"},
+                {"bm", "mula semula", "tap", "start_over"}, {"en", "back and repeat", "one_step", ""},
+                {"en", "Can I bring the pens back again?", "question", ""}, {"en", "yes", "question", ""},
+                {"bm", "boleh saya pulangkan pen lagi", "question", ""}, {"en", "I pricked my finger with a needle", "question", ""},
+                {"en", "back, I am bleeding", "question", ""}, {"en", "banana ".repeat(28), "question", ""},
+                {"en", "banana ".repeat(28) + "bleeding", "urgent", ""}};
+            for (int i = 0; i < chat.length; i++) {
+                SpeechMatcher.Result r = m.answer(chat[i][0], "chat", chat[i][1], false, all);
+                check(r.kind.equals(chat[i][2]) && r.id.equals(chat[i][3]), "chat '" + chat[i][1] + "' -> " + r.kind + " " + r.id);
+            }
+            check(calls.get() == 0 && !new File(dir36, "ai_log.txt").exists(), "the chat screen never calls or logs: " + calls.get());
             // "did you mean" answers
             check(m.answer("en", "needle", "yes", true, all).kind.equals("confirm") && m.answer("bm", "needle", "betul", true, all).kind.equals("confirm")
                     && m.answer("bm", "needle", "tidak", true, all).kind.equals("dismiss") && m.answer("en", "needle", "not sure", true, all).id.equals("UNSURE"), "suggestion answers");
@@ -3080,7 +3093,7 @@ public class SystemVerificationTest {
             got = httpCall(c, port, "POST", "/api/match", body.replace("\"yes\"", "\"hack\""), "application/json", null);
             check(got.contains("\"kind\":\"none\"") && !sent.get().contains("HACK ="), "the client cannot add options: " + got);
             before = calls.get();
-            check(httpCall(c, port, "POST", "/api/match", body.replace("\"needle\"", "\"chat\""), "application/json", null).startsWith("400"), "unknown screen");
+            check(httpCall(c, port, "POST", "/api/match", body.replace("\"needle\"", "\"staff\""), "application/json", null).startsWith("400"), "unknown screen");
             check(httpCall(c, port, "POST", "/api/match", body.replace("\"en\"", "\"zh\""), "application/json", null).startsWith("400"), "zh refused");
             check(httpCall(c, port, "POST", "/api/match", body.replace("\"en\"", "\"ta\""), "application/json", null).startsWith("400"), "ta refused");
             check(httpCall(c, port, "POST", "/api/match", body.replace("\"yes\"", "\"  \""), "application/json", null).startsWith("400"), "blank refused");
