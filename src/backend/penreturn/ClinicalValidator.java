@@ -252,7 +252,7 @@ public class ClinicalValidator {
     }
 
     /** The words of a text, each with one space on both sides. */
-    private static String words(String s) {
+    static String words(String s) {
         return " " + s.replaceAll("[^\\p{L}']+", " ").trim() + " ";
     }
 

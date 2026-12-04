@@ -700,7 +700,7 @@ public class FileManager {
         }
     }
 
-    public AiLogEntry[] loadAiLogs(int[] outCount) {
+    public synchronized AiLogEntry[] loadAiLogs(int[] outCount) {
         AiLogEntry[] arr = new AiLogEntry[20];
         int count = 0;
         File f = new File(dataDir + "ai_log.txt");

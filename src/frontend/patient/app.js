@@ -95,7 +95,21 @@ const TXT = {
   idle_title: ['Are you still there?', 'Adakah anda masih di situ?', '您还在吗？', 'நீங்கள் இன்னும் இருக்கிறீர்களா?'],
   idle_text: ['This screen will go back to the start soon.', 'Skrin ini akan kembali ke permulaan tidak lama lagi.', '本屏幕即将返回开始页面。', 'இந்தத் திரை விரைவில் தொடக்கத்திற்குத் திரும்பும்.'],
   idle_cont: ['Continue', 'Teruskan', '继续', 'தொடர்க'],
-  err_see: ['Please see the pharmacist.', 'Sila berjumpa ahli farmasi.', '请找药剂师。', 'தயவுசெய்து மருந்தாளரைப் பாருங்கள்.'],
+  ask_btn: ['Ask a question', 'Tanya soalan', '提问', 'கேள்வி கேளுங்கள்'],
+  chat_title: ['Ask a question', 'Tanya soalan', '提问', 'கேள்வி கேளுங்கள்'],
+  chat_hint: [
+    'Ask about returning pens or storing needles. Do not type names or IC numbers.',
+    'Tanya tentang memulangkan pen atau menyimpan jarum. Jangan taip nama atau nombor kad pengenalan.',
+    '可询问归还注射笔或存放针头的问题。请不要输入姓名或身份证号码。',
+    'பேனாக்களைத் திருப்பித் தருவது அல்லது ஊசிகளைச் சேமிப்பது பற்றிக் கேளுங்கள். பெயர் அல்லது அடையாள அட்டை எண்ணைத் தட்டச்சு செய்யாதீர்கள்.'
+  ],
+  chat_label: ['Your question (up to 200 letters)', 'Soalan anda (sehingga 200 huruf)', '您的问题（最多 200 个字符）', 'உங்கள் கேள்வி (200 எழுத்துகள் வரை)'],
+  chat_send: ['Send question', 'Hantar soalan', '发送问题', 'கேள்வியை அனுப்பு'],
+  chat_empty: ['Please type a question first.', 'Sila taip soalan dahulu.', '请先输入问题。', 'முதலில் ஒரு கேள்வியைத் தட்டச்சு செய்யுங்கள்.'],
+  chat_wait: ['Please wait…', 'Sila tunggu…', '请稍候…', 'காத்திருக்கவும்…'],
+  chat_answer: ['Answer', 'Jawapan', '回答', 'பதில்'],
+  chat_urgent: ['Urgent', 'Segera', '紧急', 'அவசரம்'],
+  err_see: ['Please see the pharmacist.','Sila berjumpa ahli farmasi.', '请找药剂师。', 'தயவுசெய்து மருந்தாளரைப் பாருங்கள்.'],
   err_expiry: ['Check the date or choose another reason.', 'Semak tarikh atau pilih sebab lain.', '请检查日期，或选择其他原因。', 'தேதியைச் சரிபாருங்கள் அல்லது வேறு காரணத்தைத் தேர்ந்தெடுங்கள்.'],
   err_empty: ['Empty pens cannot be expired. Please choose another reason.', 'Pen kosong tidak boleh dipilih sebagai tamat tempoh. Sila pilih sebab lain.', '已用完的笔不能选“已过期”。请选择其他原因。', 'காலி பேனாக்களுக்கு "காலாவதியானது" என்பதைத் தேர்ந்தெடுக்க முடியாது. வேறு காரணத்தைத் தேர்ந்தெடுங்கள்.'],
   err_generic: [
@@ -112,6 +126,7 @@ const WARN_MS = secs('warn', 60), RESET_MS = secs('reset', 30), DONE_MS = secs('
 const MAX_GROUPS = 5;
 
 let allowed = ['en'];
+let chatLangs = []; // from the server; the chatbot is English and Bahasa Melayu only
 let S, nav;
 let sid = 0; // bumped on every reset so late network replies are ignored
 let warnTimer, resetTimer, doneTimer, idleWarned = false;
@@ -187,8 +202,8 @@ function takeErr() { const m = S.err; S.err = ''; return m ? h('p', { class: 'al
 view.start = () => {
   const c = [
     h1(t('start_title')),
-    h('button', { type: 'button', class: 'btn primary big', onclick: () => go('mode') }, t('start_btn'))
-    /* A later step adds the "Ask a question" button here. */
+    h('button', { type: 'button', class: 'btn primary big', onclick: () => go('mode') }, t('start_btn')),
+    chatLangs.includes(S.lang) && h('button', { type: 'button', class: 'btn big second', onclick: openChat }, t('ask_btn'))
   ];
   if (allowed.length > 1) {
     c.push(h('section', { class: 'langs', 'aria-labelledby': 'lh' },
@@ -341,11 +356,62 @@ view.success = () => [
 
 view.fail = () => [h1(t('err_see'))];
 
+/* ---------- chatbot: one question, one reply. Closing (Back) returns to the same step; the return is untouched. ---------- */
+function openChat() {
+  S.chat = { q: '', busy: false, reply: null, err: '' }; // always empty: nobody sees an earlier question
+  go('chat');
+}
+function chatReply(r) {
+  const urgent = r.kind === 'urgent';
+  return h('section', { id: 'reply', tabindex: '-1', class: urgent ? 'alert' : 'note plain' },
+    h('h2', null, urgent ? '⚠ ' + t('chat_urgent') : t('chat_answer')),
+    h('p', null, r.text),
+    r.placard ? h('div', { class: 'placard' }, r.placard) : null);
+}
+view.chat = () => {
+  const c = S.chat;
+  const box = h('textarea', { id: 'q', class: 'field', rows: '3', maxlength: '200', readonly: c.busy });
+  box.value = c.q;
+  box.addEventListener('input', () => { c.q = box.value; });
+  return [h1(t('chat_title')), h('p', { class: 'hint' }, t('chat_hint')),
+    c.err ? h('p', { class: 'alert', role: 'alert' }, c.err) : null,
+    h('label', { for: 'q' }, t('chat_label')), box,
+    h('button', { type: 'button', class: 'btn primary', disabled: c.busy, onclick: sendQuestion }, t(c.busy ? 'chat_wait' : 'chat_send')),
+    c.reply ? chatReply(c.reply) : null];
+};
+async function sendQuestion() {
+  const c = S.chat, mine = sid;
+  if (c.busy) return;
+  c.reply = null;
+  c.err = c.q.trim() ? '' : t('chat_empty');
+  if (c.err) return show();
+  c.busy = true; say(t('chat_wait')); show();
+  const ctl = new AbortController();
+  const timeout = setTimeout(() => ctl.abort(), 20000);
+  let j = null;
+  try {
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language: S.lang, question: c.q }), signal: ctl.signal });
+    j = await r.json();
+  } catch (_) { j = null; }
+  clearTimeout(timeout);
+  if (mine !== sid || S.chat !== c) return; // reset or reopened while waiting
+  c.busy = false;
+  c.reply = j && j.ok === true && typeof j.text === 'string' ? j : { kind: 'error', text: t('err_see') };
+  if (nav[nav.length - 1].n !== 'chat') return; // closed while waiting
+  show();
+  say(c.reply.text);
+  const el = document.getElementById('reply');
+  el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: 'start' });
+}
+
 /* ---------- render ---------- */
 function show() {
   const e = nav[nav.length - 1];
   document.documentElement.lang = HTML_LANG[S.lang];
-  const main = h('main', { class: 'wrap' }, h('p', { class: 'brand' }, 'PenReturn'), view[e.n](e));
+  const canAsk = chatLangs.includes(S.lang) && !['start', 'chat', 'success', 'fail'].includes(e.n);
+  const main = h('main', { class: 'wrap' }, h('div', { class: 'head' }, h('p', { class: 'brand' }, 'PenReturn'),
+    canAsk && h('button', { type: 'button', class: 'btn ask', onclick: openChat }, t('ask_btn'))), view[e.n](e));
   document.getElementById('app').replaceChildren(main);
   const bar = document.getElementById('bar');
   bar.replaceChildren();
@@ -419,7 +485,7 @@ function bump() {
     resetTimer = setTimeout(resetAll, RESET_MS);
   }, WARN_MS);
 }
-['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'].forEach(ev => document.addEventListener(ev, bump, { passive: true }));
+['pointerdown', 'pointermove', 'keydown', 'input', 'wheel', 'touchstart'].forEach(ev => document.addEventListener(ev, bump, { passive: true }));
 
 /* ---------- submit ---------- */
 const say = msg => { document.getElementById('live').textContent = msg; };
@@ -472,6 +538,7 @@ fetch('/api/state').then(r => r.json()).then(j => {
     const l = j.languages.filter(x => LANGS.includes(x));
     if (l.length) allowed = l;
     if (!allowed.includes(S.lang)) S.lang = allowed[0];
+    if (Array.isArray(j.chatLanguages)) chatLangs = j.chatLanguages;
     if (nav.length === 1 && nav[0].n === 'start') show();
   }
 }).catch(() => {});

@@ -1151,7 +1151,7 @@ public class PenReturnApp {
         for (int i = 0; i < n[0]; i++) {
             if (!logs[i].timestamp.startsWith(k.month)) continue;
             if (logs[i].reply.startsWith("FAILED:") || logs[i].reply.startsWith("REJECTED:")) k.aiFailures++;
-            else k.aiReplies++;
+            else if (!logs[i].reply.startsWith("FIXED:")) k.aiReplies++; // FIXED: our own urgent or referral text
         }
         k.pendingVisits = fileManager.loadPending(new int[1], today.toString()).length;
         CollectionContainer[] act = new CollectionContainer[containerCount];

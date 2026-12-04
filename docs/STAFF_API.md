@@ -89,3 +89,7 @@ Send `aiQuestionsShown:true` only if `source` was `ai`. It is stored only when `
 | `GET /api/staff/ai-log?page=1` | | `{total, page, pageCount, entries:[{timestamp,slipId,inputSummary,reply}]}` 10 per page, newest first | |
 | `GET /api/staff/integrity` | | `{files:[{file,valid,skipped}]}` | |
 | `GET /api/staff/config` | | `{settings:[{key,value}]}` read only; secret values show `(hidden)` | |
+
+## Chatbot lines in the AI log and KPIs
+
+Patient chat (`POST /api/chat`) logs use slip ID `CHAT`. `aiFailures` counts replies starting `FAILED:` (no key, HTTP error, timeout, no content) or `REJECTED:`. Replies starting `FIXED:` count as neither: urgent and referral texts, and the cases where the AI was not called (assistant busy, instruction sheet missing). A `NOT_COVERED` answer from the AI is logged as "Please ask the pharmacist." and counts in `aiReplies`.

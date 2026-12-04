@@ -24,6 +24,7 @@ import java.time.format.DateTimeFormatter;
  *   GET  /api/state      -> checked languages, voice languages, number of pending visits
  *   POST /api/visits     -> a patient's pending visit (JSON), answers {"ok":true,"visitNo":"V-014"}
  *   GET  /api/placard    -> the patient placard text for one language
+ *   POST /api/chat       -> one patient question {"language","question"} (en, bm), answered by Chatbot
  *
  * The staff routes under /api/staff/ are in StaffApi (reference: docs/STAFF_API.md).
  * Only serve() and main() print; the server itself does not.
@@ -38,10 +39,12 @@ public class PatientServer {
     private final File webRoot;
     private final int port;
     private HttpServer server;
+    private final Chatbot chatbot;
 
     /** The app is shared with the caller (the staff window), so both see the same state. */
     public PatientServer(PenReturnApp app, int port) {
         this.app = app;
+        this.chatbot = new Chatbot(app);
         this.fileManager = app.getFileManager();
         this.port = port;
         File w = new File("src" + File.separator + "frontend" + File.separator + "patient");
@@ -57,6 +60,7 @@ public class PatientServer {
         server.createContext("/api/state", this::handleState);
         server.createContext("/api/visits", this::handleVisits);
         server.createContext("/api/placard", this::handlePlacard);
+        server.createContext("/api/chat", this::handleChat);
         server.createContext("/api/staff/", new StaffApi(app, this)::handle);
         server.createContext("/", this::handleStatic);
         server.start();
@@ -158,8 +162,13 @@ public class PatientServer {
             if (apiKeyConfigured()) {
                 for (int i = 0; i < checked.length; i++) if (checked[i].equals("en") || checked[i].equals("bm")) mic[m++] = checked[i];
             }
+            // the chatbot is offered without a key too: it then shows the instruction sheet
+            String[] chat = new String[2];
+            int c = 0;
+            for (int i = 0; i < checked.length; i++) if (checked[i].equals("en") || checked[i].equals("bm")) chat[c++] = checked[i];
             sendJson(ex, 200, "{\"ok\":true,\"languages\":" + jsonList(checked) + ",\"pendingCount\":" + n[0]
-                    + ",\"micLanguages\":" + jsonList(java.util.Arrays.copyOf(mic, m)) + "}");
+                    + ",\"micLanguages\":" + jsonList(java.util.Arrays.copyOf(mic, m))
+                    + ",\"chatLanguages\":" + jsonList(java.util.Arrays.copyOf(chat, c)) + "}");
         } catch (RuntimeException e) {
             sendJson(ex, 500, errorJson("server", "Please see the pharmacist."));
         }
@@ -184,17 +193,8 @@ public class PatientServer {
     /** POST /api/visits: builds a PendingReturn from the JSON and lets FileManager check and save it. */
     private void handleVisits(HttpExchange ex) throws IOException {
         try {
-            if (!localOnly(ex)) return;
-            if (!"POST".equals(ex.getRequestMethod())) { sendJson(ex, 405, errorJson("method", "Use POST.")); return; }
-            String type = ex.getRequestHeaders().getFirst("Content-Type");
-            if (type == null || !type.toLowerCase().startsWith("application/json")) {
-                sendJson(ex, 415, errorJson("validation", "Send JSON."));
-                return;
-            }
-            String body = readBody(ex.getRequestBody());
-            if (body == null) { sendJson(ex, 413, errorJson("validation", "Request too large.")); return; }
-            Json root = Json.parse(body);
-            if (!root.isObject()) throw new ValidationException("Bad request.");
+            Json root = postedObject(ex);
+            if (root == null) return;
             PendingReturn p = parseVisit(root, "");
             if (!contains(checkedLanguages(), checkedLanguages().length, p.getLanguage())) {
                 throw new ValidationException("Language not available.");
@@ -211,7 +211,40 @@ public class PatientServer {
         }
     }
 
+    /** POST /api/chat: one question, one reply. The question is never logged or echoed. */
+    private void handleChat(HttpExchange ex) throws IOException {
+        try {
+            Json root = postedObject(ex);
+            if (root == null) return;
+            String lang = root.str("language", "");
+            if (!contains(checkedLanguages(), checkedLanguages().length, lang)) throw new ValidationException("Language not available.");
+            Chatbot.Answer a = chatbot.answer(lang, root.str("question", ""));
+            sendJson(ex, 200, "{\"ok\":true,\"kind\":\"" + a.kind + "\",\"text\":\"" + AIHelper.escapeJson(a.text)
+                    + "\",\"placard\":\"" + AIHelper.escapeJson(a.placard) + "\"}");
+        } catch (ValidationException e) {
+            sendJson(ex, statusFor(e.getCode()), errorJson(e.getCode(), e.getMessage()));
+        } catch (RuntimeException e) {
+            sendJson(ex, 500, errorJson("server", "Please see the pharmacist."));
+        }
+    }
+
     // ---- small helpers ----
+
+    /** The JSON object of a local POST; answers the error itself and returns null for anything else. */
+    private Json postedObject(HttpExchange ex) throws IOException, ValidationException {
+        if (!localOnly(ex)) return null;
+        if (!"POST".equals(ex.getRequestMethod())) { sendJson(ex, 405, errorJson("method", "Use POST.")); return null; }
+        String type = ex.getRequestHeaders().getFirst("Content-Type");
+        if (type == null || !type.toLowerCase().startsWith("application/json")) {
+            sendJson(ex, 415, errorJson("validation", "Send JSON."));
+            return null;
+        }
+        String body = readBody(ex.getRequestBody());
+        if (body == null) { sendJson(ex, 413, errorJson("validation", "Request too large.")); return null; }
+        Json root = Json.parse(body);
+        if (!root.isObject()) throw new ValidationException("Bad request.");
+        return root;
+    }
 
     /** A visit in the JSON shape the patient page sends (also used for the staff's corrections and walk-ins). */
     static PendingReturn parseVisit(Json root, String defaultLanguage) throws ValidationException {
