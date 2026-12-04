@@ -3123,6 +3123,84 @@ public class SystemVerificationTest {
             rmTree(dir36);
         }
 
+        // SCENARIO 37: THE COMMITTED SAMPLE DATA (read from data/ and imports/, used only as a temp copy)
+        System.out.println("\n[TEST SCENARIO 37] Sample data loads, reconciles, reports and consolidates...");
+        File dir37 = null;
+        try {
+            dir37 = java.nio.file.Files.createTempDirectory("penreturn-sample").toFile();
+            String[] names = {"users.txt", "containers.txt", "returns.txt", "pickups.txt", "incidents.txt", "ai_log.txt"};
+            for (int i = 0; i < names.length; i++)
+                java.nio.file.Files.copy(new File("data", names[i]).toPath(), new File(dir37, names[i]).toPath());
+            java.nio.file.Files.copy(new File("config.example.txt").toPath(), new File(dir37, "config.txt").toPath());
+            FileManager fm = new FileManager(dir37.getAbsolutePath());
+            String sample = "export_B102_2026-11.txt";
+            java.nio.file.Files.copy(new File("imports", sample).toPath(), new File(fm.getImportsDir(), sample).toPath());
+            PenReturnApp app = new PenReturnApp(fm);
+            java.time.LocalDate now = java.time.LocalDate.of(2026, 12, 4);
+            Staff manager = null, admin = null;
+            boolean pharmacist = false;
+            for (int i = 0; i < app.getStaffCount(); i++) {
+                Staff s = app.getStaffList()[i];
+                if (s instanceof Pharmacist) pharmacist = true;
+                else if (s instanceof PharmacyManager) manager = s;
+                else admin = s;
+            }
+            check(pharmacist && manager != null && admin != null, "an account for each role");
+            String[][] files = app.integrityRows(admin);
+            for (int i = 0; i < files.length; i++)
+                check(!files[i][1].equals("0") && files[i][2].equals("0"), files[i][0] + ": " + files[i][1] + " valid, " + files[i][2] + " skipped");
+            String[] warnings = fm.getWarnings();
+            check(warnings.length == 0, "load warning: " + (warnings.length == 0 ? "" : warnings[0]));
+
+            // every container holds exactly what the non-voided records put in it; collected ones match their one pickup line
+            for (int c = 0; c < app.getContainerCount(); c++) {
+                CollectionContainer box = app.getContainers()[c];
+                int items = 0, pickedUp = 0;
+                for (int i = 0; i < app.getReturnCount(); i++) {
+                    ReturnRecord r = app.getReturns()[i];
+                    if (r.isVoided()) continue;
+                    if (box.getContainerId().equals(r.getSharpsContainerId())) items += r.sharpsItems();
+                    if (box.getContainerId().equals(r.getPenBodyContainerId())) items += r.penBodyItems();
+                }
+                check(items == box.getCurrentCount(), box.getContainerId() + " holds " + box.getCurrentCount() + ", records say " + items);
+                for (int i = 0; i < app.getPickupCount(); i++) {
+                    PickupRecord p = app.getPickups()[i];
+                    if (!p.getContainerId().equals(box.getContainerId())) continue;
+                    pickedUp++;
+                    check(p.getItemCount() == items, "pickup count of " + box.getContainerId());
+                }
+                check(pickedUp == ("COLLECTED".equals(box.getStatus()) ? 1 : 0), "pickup lines of " + box.getContainerId());
+            }
+            for (int i = 0; i < app.getReturnCount(); i++) {
+                ReturnRecord r = app.getReturns()[i];
+                int attached = 0, voids = 0;
+                for (int k = 0; k < app.getIncidentCount(); k++) {
+                    IncidentRecord n = app.getIncidents()[k];
+                    if (!n.getSlipId().equals(r.getSlipId())) continue;
+                    if ("NEEDLE_ATTACHED".equals(n.getType())) attached++;
+                    if ("VOID".equals(n.getType())) voids++;
+                }
+                check(attached == (r.isNeedleAttached() ? 1 : 0) && voids == (r.isVoided() ? 1 : 0), "incidents of " + r.getSlipId());
+            }
+            String[] months = {"2026-10", "2026-11"};
+            for (int i = 0; i < months.length; i++) {
+                String report = app.monthlyReport(manager, months[i], now).generate();
+                check(report.contains("MONTHLY REPORT " + months[i]) && !report.contains("  Records: 0\n"), "report " + months[i]);
+            }
+            ConsolidatedReport both = app.consolidationReport(manager, "2026-11", new String[]{sample}, now);
+            String text = both.generate();
+            check(both.getBranchCount() == 2 && both.getDuplicateCount() == 0, "two branches, no duplicates: " + text);
+            check(text.contains(sample + ": branch B102, 7 records counted, 0 malformed, 0 duplicate") && !text.contains("WARNING: header"), "import: " + text);
+            System.out.println("  --> [PASS] Sample data: no skipped lines, counts reconcile, both monthly reports and the import work.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 37 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            rmTree(dir37);
+        }
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");

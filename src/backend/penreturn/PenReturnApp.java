@@ -49,7 +49,6 @@ public class PenReturnApp {
     private final double costPerPen;
     private final boolean costIsDefault;
     private final String penBodyStream;
-    private final int maxStorageDays;
     private final int sharpsCapacity;
     private final int penBodyCapacity;
 
@@ -71,12 +70,6 @@ public class PenReturnApp {
         if (costIsDefault) fileManager.addWarning("COST_PER_PEN is missing or invalid; using the default " + MonthlyReport.Totals.rm(DEFAULT_COST_PER_PEN) + ".");
 
         this.penBodyStream = fileManager.getConfig("PENBODY_STREAM", "PHARMACEUTICAL_PLASTIC_RECYCLING");
-        int parsedDays = 30;
-        try {
-            parsedDays = Integer.parseInt(fileManager.getConfig("MAX_STORAGE_DAYS", "30"));
-        } catch (NumberFormatException ignored) {}
-        this.maxStorageDays = parsedDays;
-
         this.sharpsCapacity = configuredCapacity("SHARPS_CAPACITY", 150);
         this.penBodyCapacity = configuredCapacity("PENBODY_CAPACITY", 100);
 
@@ -1335,7 +1328,6 @@ public class PenReturnApp {
 
     public String getBranchId() { return branchId; }
     public String getPenBodyStream() { return penBodyStream; }
-    public int getMaxStorageDays() { return maxStorageDays; }
     Staff[] getStaffList() { return staffList; }
     public synchronized int getStaffCount() { return staffCount; }
     public synchronized CollectionContainer[] getContainers() { return containers; }

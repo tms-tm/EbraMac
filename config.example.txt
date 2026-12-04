@@ -1,15 +1,16 @@
-API_KEY=YOUR_ILMUCODE_API_KEY_HERE
+# Copy this file to config.txt. Leave API_KEY empty to run without AI (every AI feature has a fallback).
+API_KEY=
 API_URL=https://api.ilmu.ai/v1/chat/completions
 MODEL=ilmu-glm-5.3
 BRANCH_ID=B101
 COST_PER_PEN=18.50
 PENBODY_STREAM=PHARMACEUTICAL_PLASTIC_RECYCLING
-MAX_STORAGE_DAYS=30
 # FRONTEND picks what starts: WEB (browser screens) or CONSOLE. The Swing window needs the --gui flag.
 FRONTEND=WEB
 # UI_MODE only changes console drawing: UNICODE or ASCII
 UI_MODE=UNICODE
 USE_COLOR=false
+# Web server. PWA_ENABLED=false keeps the Swing window (--gui) from starting it; PWA_PORT is the port for both.
 PWA_ENABLED=true
 PWA_PORT=8080
 SHARPS_CAPACITY=150

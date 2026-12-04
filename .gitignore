@@ -13,12 +13,19 @@ nbproject/private/
 # Generated report files
 reports/
 
-# Export files from other branches
-imports/
+# Export files from other branches (one sample file is committed)
+imports/*
+!imports/export_B102_2026-11.txt
 
-# Old check-in data held names and IC numbers; stays ignored until every clone has deleted it (plan S19)
+# Old check-in data held names and IC numbers; stays ignored until every clone has deleted it
 data/patient_checkins.txt
 .superdesign/tmp/
 
 # Only one running copy: this lock file is never committed
 data/app.lock
+
+# Runtime data: pending visits, backups and copies of unreadable files
+data/pending.txt
+data/*.bak
+data/*.tmp
+*.bad-*

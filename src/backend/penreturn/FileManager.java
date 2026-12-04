@@ -125,7 +125,6 @@ public class FileManager {
             putConfig("MODEL", "ilmu-glm-5.3");
             putConfig("BRANCH_ID", "B101");
             putConfig("PENBODY_STREAM", "PHARMACEUTICAL_PLASTIC_RECYCLING");
-            putConfig("MAX_STORAGE_DAYS", "30");
             putConfig("FRONTEND", "WEB");
             putConfig("CHECKED_LANGUAGES", "en");
             putConfig("SHARPS_CAPACITY", "150");

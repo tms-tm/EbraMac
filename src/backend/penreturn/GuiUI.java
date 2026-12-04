@@ -1420,7 +1420,7 @@ public class GuiUI {
         String[] v = app.getFileManager().getConfigValues();
         for (int i = 0; i < k.length; i++) {
             String val = v[i];
-            if (k[i].toUpperCase().contains("KEY") && val.length() > 4) val = val.substring(0, 4) + "********";
+            if (k[i].toUpperCase().contains("KEY") && !val.isEmpty()) val = "(hidden)";
             c.append(String.format("%-18s %s%n", k[i], val));
         }
         cfg.add(mono(c.toString()), BorderLayout.CENTER);
