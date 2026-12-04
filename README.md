@@ -6,13 +6,15 @@ Built for the UM WIX1002 Fundamentals of Programming hackathon (healthcare track
 
 ## Quick start
 
+With Java (JDK 11 or newer) installed, open PowerShell in the project folder, paste this line and press Enter:
+
 ```powershell
-copy config.example.txt config.txt
-.\build.bat
-.\run.bat
+if (!(Test-Path config.txt)) { Copy-Item config.example.txt config.txt }; .\build.bat; .\run.bat --web
 ```
 
-Patient screens: `http://localhost:8080/`. Staff screens: `http://localhost:8080/staff/`. Accounts, other ways to start and troubleshooting are in [docs/SETUP.md](docs/SETUP.md).
+Then open the patient screen at <http://localhost:8080/> or the staff screen at <http://localhost:8080/staff/>. Press Ctrl+C to stop.
+
+**Testing without a technical background?** Follow the step-by-step [Quick test](docs/SETUP.md#quick-test-copy-and-paste-no-programming-needed), which also covers installing Java and the demo accounts.
 
 ## What each user can do
 

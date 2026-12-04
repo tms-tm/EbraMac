@@ -1,5 +1,38 @@
 # PenReturn Setup Guide
 
+## Quick test (copy and paste, no programming needed)
+
+For Windows 10 or 11 with Chrome or Edge.
+
+**Step 1. Install Java (first time only).** Press the Windows key, type `powershell`, press Enter, paste this line and press Enter. Say yes to any questions, then close the window.
+
+```powershell
+winget install --id EclipseAdoptium.Temurin.21.JDK -e
+```
+
+**Step 2. Get the program.** On the project's GitHub page choose **Code > Download ZIP** (you need to be signed in with an account that has access). Right-click the downloaded file and choose **Extract All**.
+
+**Step 3. Open PowerShell in the program folder.** Open the extracted folder until you can see the file `run.bat`. Click the address bar at the top of the window, type `powershell` and press Enter.
+
+**Step 4. Start it.** Paste this line and press Enter:
+
+```powershell
+if (!(Test-Path config.txt)) { Copy-Item config.example.txt config.txt }; .\build.bat; .\run.bat --web
+```
+
+One warning during the build is normal. Wait for the line `PenReturn web server running`.
+
+**Step 5. Try it in the browser.**
+
+- Patient screen: <http://localhost:8080/>
+- Staff screen: <http://localhost:8080/staff/> (pharmacist `S101` PIN `1234`, manager `M201` PIN `5678`, administrator `A301` PIN `9999`)
+
+**To stop:** click the PowerShell window and press Ctrl+C (answer `Y` if asked), or close the window.
+
+**To start again:** repeat steps 3 and 4. **To start over with the original sample data:** delete the folder and extract the ZIP again.
+
+Without an API key the AI features show their plain fallback; everything else works. If something goes wrong, see [Troubleshooting](#8-troubleshooting) or send a photo of the PowerShell window to the team.
+
 ## 1. Prerequisites
 
 - Windows, with Command Prompt or PowerShell for the `.bat` scripts.
