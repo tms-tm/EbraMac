@@ -2,7 +2,7 @@ package penreturn;
 
 /**
  * Concrete Staff subclass representing the pharmacy manager.
- * Overrides showMenu() to route to the Pharmacy Manager logistics portal.
+ * Overrides menuItems() with the manager permissions.
  */
 public class PharmacyManager extends Staff {
 
@@ -19,9 +19,4 @@ public class PharmacyManager extends Staff {
 
     @Override
     public String[] menuItems() { return ITEMS.clone(); }
-
-    @Override
-    public void showMenu(ConsoleUI ui) {
-        ui.runManagerMenu(this);
-    }
 }

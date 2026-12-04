@@ -2,7 +2,7 @@ package penreturn;
 
 /**
  * Concrete Staff subclass representing a clinical pharmacist.
- * Overrides showMenu() to route to the Pharmacist TUI portal.
+ * Overrides menuItems() with the pharmacist permissions.
  */
 public class Pharmacist extends Staff {
 
@@ -19,9 +19,4 @@ public class Pharmacist extends Staff {
 
     @Override
     public String[] menuItems() { return ITEMS.clone(); }
-
-    @Override
-    public void showMenu(ConsoleUI ui) {
-        ui.runPharmacistMenu(this);
-    }
 }

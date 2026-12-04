@@ -2,7 +2,7 @@ package penreturn;
 
 /**
  * Concrete Staff subclass representing the system administrator.
- * Overrides showMenu() to route to the Administrator system audit portal.
+ * Overrides menuItems() with the administrator permissions.
  */
 public class Administrator extends Staff {
 
@@ -19,9 +19,4 @@ public class Administrator extends Staff {
 
     @Override
     public String[] menuItems() { return ITEMS.clone(); }
-
-    @Override
-    public void showMenu(ConsoleUI ui) {
-        ui.runAdminMenu(this);
-    }
 }

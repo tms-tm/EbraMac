@@ -16,6 +16,10 @@ public class VisitPlan {
         }
     }
 
+    /** Bin card texts (spec P5), the same on every staff screen. */
+    static final String SHARPS_CARD = "SHARPS bin: loose needles and whole pens with needles attached";
+    static final String PENBODY_CARD = "PEN BODY bin: pens with needles removed, bagged and dry";
+
     public final String date;
     /** Per record: the container id its items go to, or null when the record needs none of that kind. */
     public final String[] sharpsIds, penBodyIds;

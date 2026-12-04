@@ -21,13 +21,6 @@ public abstract class Staff {
     }
 
     /**
-     * Polymorphic menu dispatch method called by the UI controller.
-     *
-     * @param ui Active ConsoleUI instance
-     */
-    public abstract void showMenu(ConsoleUI ui);
-
-    /**
      * The actions this role may do, in menu order: the single list of permissions. PenReturnApp checks
      * can(action) before every restricted action and the screens build their menus from it.
      */

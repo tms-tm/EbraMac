@@ -24,7 +24,7 @@ public class TuiRenderer {
     private static final String CYAN = "\u001B[36m";
 
     public TuiRenderer(String uiMode, boolean useColor) {
-        this.unicodeMode = "UNICODE".equalsIgnoreCase(uiMode);
+        this.unicodeMode = !"ASCII".equalsIgnoreCase(uiMode); // old values such as GUI or CONSOLE draw as UNICODE
         this.useColor = useColor;
 
         if (unicodeMode) {
@@ -97,14 +97,15 @@ public class TuiRenderer {
         int pct = (int) Math.round(ratio * 100);
         String meter = "[" + bar.toString() + "] " + pct + "% (" + current + "/" + capacity + ")";
 
-        String statusBadge = "";
-        if (ratio >= 1.0) {
-            statusBadge = color(" [READY FOR PICKUP]", RED);
-        } else if (ratio >= 0.8) {
-            statusBadge = color(" [WARNING: >80%]", YELLOW);
-        }
+        System.out.printf("  %-24s %s%n", label, meter);
+    }
 
-        System.out.printf("  %-24s %s%s\n", label, meter, statusBadge);
+    /** Fill warning in words, icon and colour (spec P1). */
+    private String badge(CollectionContainer c) {
+        String w = c.getWarning();
+        if (w.equals("FULL")) return color("[!!] Full", RED);
+        if (w.equals("NEARLY_FULL")) return color("[!] Nearly full", YELLOW);
+        return color("[+] OK", GREEN);
     }
 
     public void renderContainerDashboard(CollectionContainer[] containers, int count) {
@@ -120,6 +121,7 @@ public class TuiRenderer {
                 hasSharps = true;
                 String label = c.getContainerId() + " (" + c.getStatus() + ")";
                 renderProgressBar(label, c.getCurrentCount(), c.getCapacity(), 16);
+                if ("ACTIVE".equalsIgnoreCase(c.getStatus())) System.out.println("      " + badge(c));
             }
         }
         if (!hasSharps) {
@@ -135,6 +137,7 @@ public class TuiRenderer {
                 hasPenBody = true;
                 String label = c.getContainerId() + " (" + c.getStatus() + ")";
                 renderProgressBar(label, c.getCurrentCount(), c.getCapacity(), 16);
+                if ("ACTIVE".equalsIgnoreCase(c.getStatus())) System.out.println("      " + badge(c));
             }
         }
         if (!hasPenBody) {
@@ -199,17 +202,29 @@ public class TuiRenderer {
         System.out.println(r);
     }
 
+    /** A horizontal rule for tables. */
+    public String rule(int length) {
+        return (unicodeMode ? "─" : "-").repeat(length);
+    }
+
+    /** One boxed line; longer text is wrapped, never cut off. */
     private void printBoxLine(String content, boolean bold) {
-        char v = unicodeMode ? '│' : '|';
-        String truncated = content;
-        if (content.length() > width - 4) {
-            truncated = content.substring(0, width - 7) + "...";
+        while (content.length() > width - 4) {
+            int cut = content.lastIndexOf(' ', width - 4);
+            if (cut <= 3) cut = width - 4;
+            printBoxRow(content.substring(0, cut), bold);
+            content = "   " + content.substring(cut).trim();
         }
-        int padding = (width - 4) - truncated.length();
+        printBoxRow(content, bold);
+    }
+
+    private void printBoxRow(String content, boolean bold) {
+        char v = unicodeMode ? '│' : '|';
+        int padding = (width - 4) - content.length();
         StringBuilder sb = new StringBuilder();
         sb.append(v).append(" ");
         if (bold && useColor) sb.append(BOLD);
-        sb.append(truncated);
+        sb.append(content);
         if (bold && useColor) sb.append(RESET);
         for (int i = 0; i < padding; i++) sb.append(' ');
         sb.append(" ").append(v);

@@ -5,11 +5,13 @@ BRANCH_ID=B101
 COST_PER_PEN=18.50
 PENBODY_STREAM=PHARMACEUTICAL_PLASTIC_RECYCLING
 MAX_STORAGE_DAYS=30
-UI_MODE=GUI
+# FRONTEND picks what starts: WEB (browser screens) or CONSOLE. The Swing window needs the --gui flag.
+FRONTEND=WEB
+# UI_MODE only changes console drawing: UNICODE or ASCII
+UI_MODE=UNICODE
 USE_COLOR=false
 PWA_ENABLED=true
 PWA_PORT=8080
-FRONTEND=WEB
 SHARPS_CAPACITY=150
 PENBODY_CAPACITY=100
 # Patient languages a fluent speaker has checked (unchecked languages are hidden): en,bm,zh,ta

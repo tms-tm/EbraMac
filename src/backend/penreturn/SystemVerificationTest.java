@@ -2132,6 +2132,75 @@ public class SystemVerificationTest {
             rmTree(dir31);
         }
 
+        // SCENARIO 32: ONE RUNNING COPY, FRONTEND CHOICE, CONSOLE IDLE LOGOUT (spec 3, 4.3)
+        System.out.println("\n[TEST SCENARIO 32] app.lock, FRONTEND selection and console idle logout...");
+        File dir32 = null;
+        try {
+            dir32 = java.nio.file.Files.createTempDirectory("penreturn-lock").toFile();
+            String d = dir32.getAbsolutePath() + File.separator;
+            File lockFile = new File(dir32, "app.lock");
+            final int[] asked = new int[1];
+            AppLock.Confirm no = path -> { asked[0]++; return false; };
+            AppLock.Confirm yes = path -> { asked[0]++; return true; };
+
+            AppLock first = AppLock.acquire(d, no);
+            if (File.separatorChar == '\\') check(!lockFile.delete() && lockFile.exists(), "Windows refuses to delete a held lock");
+            try { AppLock.acquire(d, yes); check(false, "a second copy must be refused"); }
+            catch (java.io.IOException e) { check(e.getMessage().contains("already running"), e.getMessage()); }
+            check(asked[0] == 0, "a live lock is never offered for clearing");
+            first.release();
+            first.release();
+            check(lockFile.length() == 0, "a clean exit empties the lock file");
+            AppLock.acquire(d, no).release();
+            check(asked[0] == 0, "no question after a clean exit");
+
+            writeLines(lockFile, "running since before the crash");
+            long left = lockFile.length();
+            try { AppLock.acquire(d, no); check(false, "a leftover lock needs confirmation"); }
+            catch (java.io.IOException e) { check(e.getMessage().contains(lockFile.getName()) && e.getMessage().contains(dir32.getName()), "names the file: " + e.getMessage()); }
+            check(asked[0] == 1 && lockFile.length() == left, "declined: asked once, file left as it was");
+            AppLock.acquire(d, yes).release();
+            check(asked[0] == 2 && lockFile.length() == 0, "confirmed: cleared and taken");
+
+            FileManager fm = new FileManager(d);
+            String[] none = new String[0];
+            check(Main.chooseFrontend(none, fm).equals("WEB"), "default is WEB");
+            fm.putConfig("UI_MODE", "GUI");
+            check(Main.chooseFrontend(none, fm).equals("WEB"), "UI_MODE no longer selects");
+            fm.putConfig("UI_MODE", "CONSOLE");
+            check(new TuiRenderer(fm.getConfig("UI_MODE", ""), false).isUnicodeMode(), "an old UI_MODE value still draws");
+            check(!new TuiRenderer("ascii", false).isUnicodeMode(), "ASCII drawing");
+            new File(d + "legacy").mkdirs();
+            FileManager legacy;
+            writeLines(new File(d + "legacy", "config.txt"), "UI_MODE=GUI");
+            legacy = new FileManager(d + "legacy");
+            check(Main.chooseFrontend(none, legacy).equals("WEB") && String.join(" ", legacy.getWarnings()).contains("set FRONTEND"), "old config is warned");
+            fm.putConfig("FRONTEND", "console");
+            check(Main.chooseFrontend(none, fm).equals("CONSOLE"), "FRONTEND=CONSOLE");
+            check(Main.chooseFrontend(new String[]{"--web"}, fm).equals("WEB"), "--web overrides");
+            check(Main.chooseFrontend(new String[]{"--gui"}, fm).equals("GUI"), "--gui overrides");
+            fm.putConfig("FRONTEND", "nonsense");
+            check(Main.chooseFrontend(none, fm).equals("WEB"), "a bad FRONTEND falls back to WEB");
+            check(Main.chooseFrontend(new String[]{"--console"}, fm).equals("CONSOLE"), "--console overrides");
+
+            final long[] now = {0};
+            final long[] step = {0};
+            InputReader in = new InputReader(new java.util.Scanner("one\ntwo\n"), new TuiRenderer("ASCII", false));
+            in.startSession(() -> now[0] += step[0]);
+            step[0] = StaffApi.IDLE_MILLIS - 1;
+            check(in.readLine("").equals("one"), "an answer within 5 minutes is taken");
+            step[0] = StaffApi.IDLE_MILLIS;
+            try { in.readLine(""); check(false, "an answer after 5 idle minutes ends the session"); }
+            catch (InputReader.SessionExpired expected) { }
+            System.out.println("  --> [PASS] Second copy refused, leftover lock needs a yes, frontend chosen, idle console logs out.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 32 failed: " + t);
+            failed++;
+        } finally {
+            rmTree(dir32);
+        }
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");

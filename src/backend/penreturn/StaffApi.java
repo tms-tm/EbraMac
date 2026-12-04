@@ -350,8 +350,8 @@ class StaffApi {
                     + ",\"needleAttached\":" + b.needleAttached + ",\"sharpsContainerId\":" + q(plan.sharpsIds[i])
                     + ",\"penBodyContainerId\":" + q(plan.penBodyIds[i]) + "}";
             if ("SIDE_EFFECTS".equals(b.reason)) notice = true;
-            binCount = addCard(bins, binCount, plan.sharpsIds[i], "SHARPS bin: loose needles and whole pens with needles attached");
-            binCount = addCard(bins, binCount, plan.penBodyIds[i], "PEN BODY bin: pens with needles removed, bagged and dry");
+            binCount = addCard(bins, binCount, plan.sharpsIds[i], VisitPlan.SHARPS_CARD);
+            binCount = addCard(bins, binCount, plan.penBodyIds[i], VisitPlan.PENBODY_CARD);
         }
         return ok("\"visit\":" + visit(visit) + ",\"records\":" + array(records) + ",\"binCards\":" + array(java.util.Arrays.copyOf(bins, binCount))
                 + ",\"requiredChecks\":" + checks(need) + ",\"noticeRequired\":" + notice

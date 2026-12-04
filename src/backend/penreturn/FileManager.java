@@ -83,6 +83,9 @@ public class FileManager {
         loadConfig();
     }
 
+    /** The data folder, with a trailing separator. */
+    String getDataDir() { return dataDir; }
+
     // =========================================================================
     // WARNING & EVENT LOGGING (NO SYSTEM.OUT)
     // =========================================================================

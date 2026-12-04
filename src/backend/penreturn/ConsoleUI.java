@@ -2,8 +2,6 @@ package penreturn;
 
 import java.io.IOException;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.Scanner;
 
 /**
@@ -16,8 +14,8 @@ public class ConsoleUI {
     private final TuiRenderer renderer;
     private final InputReader reader;
 
-    public ConsoleUI() {
-        this.app = new PenReturnApp();
+    ConsoleUI(PenReturnApp app) {
+        this.app = app;
         FileManager fm = app.getFileManager();
         String uiMode = fm.getConfig("UI_MODE", "UNICODE");
         boolean useColor = "true".equalsIgnoreCase(fm.getConfig("USE_COLOR", "false"));
@@ -25,15 +23,14 @@ public class ConsoleUI {
         this.renderer = new TuiRenderer(uiMode, useColor);
         this.reader = new InputReader(new Scanner(System.in), renderer);
 
-        // Display any reload warnings accumulated during startup
+        showWarnings(); // from loading the files
+    }
+
+    private void showWarnings() {
+        FileManager fm = app.getFileManager();
         String[] warnings = fm.getWarnings();
-        if (warnings.length > 0) {
-            System.out.println("[SYSTEM STARTUP DIAGNOSTICS]");
-            for (int i = 0; i < warnings.length; i++) {
-                renderer.printWarning(warnings[i]);
-            }
-            fm.clearWarnings();
-        }
+        for (int i = 0; i < warnings.length; i++) renderer.printWarning(warnings[i]);
+        fm.clearWarnings();
     }
 
     public void start() {
@@ -42,18 +39,14 @@ public class ConsoleUI {
             renderer.renderHeader(app.getBranchId(), null, null);
             String[] options = new String[]{
                 "1. Staff Portal Login (Pharmacist / Manager / Administrator)",
-                "2. Patient Instructions Placard (Multilingual Display)",
                 "0. Exit Application"
             };
-            renderer.renderMenu("MAIN SELECTION MENU", options, "Please select an option (0-2)");
+            renderer.renderMenu("MAIN SELECTION MENU", options, "Please select an option (0-1)");
 
-            int choice = reader.readInt("Choice > ", 0, 2);
+            int choice = reader.readInt("Choice > ", 0, 1);
             switch (choice) {
                 case 1:
                     handleLogin();
-                    break;
-                case 2:
-                    showPatientInstructions();
                     break;
                 case 0:
                     renderer.printSuccess("Thank you for utilizing PenReturn. System shut down securely.");
@@ -64,76 +57,101 @@ public class ConsoleUI {
     }
 
     // =========================================================================
-    // AUTHENTICATION WORKFLOW (3 ATTEMPTS)
+    // AUTHENTICATION (the 60 s lock after 3 wrong PINs is in PenReturnApp.login)
     // =========================================================================
 
     private void handleLogin() {
         renderer.renderSectionStep(1, 1, "Staff Security Authentication");
-        System.out.println("Authorized Staff IDs: Pharmacist (S101), Manager (M201), Admin (A301)");
-
-        int attempts = 0;
-        while (attempts < 3) {
+        while (true) {
             String staffId = reader.readNonEmpty("Enter Staff ID (or 0 to cancel): ", 16);
             if (staffId.equals("0")) return;
-
             String pin = reader.readPin("Enter 4-Digit Security PIN: ");
-            Staff authenticated;
+            Staff staff;
             try {
-                authenticated = app.login(staffId, pin);
+                staff = app.login(staffId, pin);
             } catch (ValidationException e) {
-                attempts++;
-                renderer.printError(e.getMessage() + ". Attempts remaining: " + (3 - attempts));
+                renderer.printError(e.getMessage());
                 continue;
             }
-            renderer.printSuccess("Authentication successful! Welcome, " + authenticated.getName() + ".");
-            authenticated.showMenu(this); // polymorphic dispatch to the role menu
+            renderer.printSuccess("Authentication successful! Welcome, " + staff.getName() + ".");
+            reader.startSession(app.clock);
+            try {
+                if (staff instanceof Pharmacist) runPharmacistMenu(staff);
+                else if (staff instanceof PharmacyManager) runManagerMenu(staff);
+                else runAdminMenu(staff);
+            } catch (InputReader.SessionExpired e) {
+                renderer.clearScreen();
+                renderer.printWarning("Logged out after 5 minutes idle. Anything not confirmed was not saved.");
+            } finally {
+                reader.endSession();
+            }
             return;
         }
-        renderer.printError("Maximum login attempts exceeded. Returning to main menu.");
+    }
+
+    /** The active bins with their fill warnings and, for a pharmacist, today's waiting visits (spec P1, M1). */
+    private void showDashboard(Staff staff) {
+        showWarnings();
+        try {
+            CollectionContainer[] all = app.containerList(staff);
+            CollectionContainer[] active = new CollectionContainer[all.length];
+            int n = 0;
+            for (int i = 0; i < all.length; i++) if ("ACTIVE".equalsIgnoreCase(all[i].getStatus())) active[n++] = all[i];
+            renderer.renderContainerDashboard(active, n);
+            if (staff.can("complete")) {
+                PendingReturn[] rows = app.pendingVisits(staff, LocalDate.now());
+                System.out.println("  Pending visits today: " + rows.length);
+                for (int i = 0; i < rows.length; i++) System.out.println("    " + visitLine(rows[i]));
+            }
+        } catch (ValidationException e) {
+            renderer.printError(e.getMessage());
+        }
+    }
+
+    private void viewAllContainers(Staff staff) {
+        try {
+            CollectionContainer[] all = app.containerList(staff);
+            renderer.renderContainerDashboard(all, all.length);
+        } catch (ValidationException e) {
+            renderer.printError(e.getMessage());
+        }
     }
 
     // =========================================================================
     // PHARMACIST PORTAL WORKFLOWS
     // =========================================================================
 
-    public void runPharmacistMenu(Pharmacist pharmacist) {
+    private void runPharmacistMenu(Staff pharmacist) {
         boolean active = true;
         while (active) {
             renderer.renderHeader(app.getBranchId(), pharmacist.getName(), pharmacist.getRole());
+            showDashboard(pharmacist);
             String[] options = new String[]{
                 "1. Pending Visits / Walk-in Return (Safety Checks & Complete)",
-                "2. Dedicated Patient Counselling Module",
-                "3. View Storage Container Capacity & Status",
-                "4. Mark Container Ready / Sealed for Pickup",
-                "5. View Today's Return Transactions",
-                "6. Launch Patient Multilingual Placard Display",
-                "7. Search Returns / Void a Return",
+                "2. View All Storage Containers",
+                "3. Seal a Container",
+                "4. View Today's Return Transactions",
+                "5. Search Returns / Void a Return",
                 "0. Logout to Main Menu"
             };
-            renderer.renderMenu("CLINICAL PHARMACIST DASHBOARD", options, "Select option (0-7)");
+            renderer.renderMenu("CLINICAL PHARMACIST DASHBOARD", options, "Select option (0-5)");
 
-            int choice = reader.readInt("Choice > ", 0, 7);
+            int choice = reader.readInt("Choice > ", 0, 5);
             switch (choice) {
                 case 1:
                     processNewReturn(pharmacist);
                     break;
                 case 2:
-                    runDedicatedCounselling(pharmacist);
-                    break;
-                case 3:
-                    renderer.renderContainerDashboard(app.getContainers(), app.getContainerCount());
+                    viewAllContainers(pharmacist);
                     reader.readLine("\nPress Enter to return to menu...");
                     break;
-                case 4:
+                case 3:
                     sealContainerForPickup(pharmacist);
                     break;
+                case 4:
+                    viewTodayReturns(pharmacist);
+                    break;
                 case 5:
-                    viewTodayReturns();
-                    break;
-                case 6:
-                    showPatientInstructions();
-                    break;
-                case 7:
                     searchReturns(pharmacist);
                     break;
                 case 0:
@@ -145,10 +163,11 @@ public class ConsoleUI {
     }
 
     /** Pending visits for today, or a walk-in (spec P1/P2). */
-    private void processNewReturn(Pharmacist pharmacist) {
+    private void processNewReturn(Staff pharmacist) {
         LocalDate today = LocalDate.now();
-        int[] n = new int[1];
-        PendingReturn[] rows = app.getFileManager().loadPending(n, today.toString());
+        PendingReturn[] rows;
+        try { rows = app.pendingVisits(pharmacist, today); }
+        catch (ValidationException e) { renderer.printError(e.getMessage()); return; }
         renderer.renderSectionStep(1, 1, "Pending Visits and Walk-in Returns");
         if (rows.length == 0) System.out.println("No pending visits today.");
         for (int i = 0; i < rows.length; i++) System.out.println("  " + visitLine(rows[i]));
@@ -182,7 +201,7 @@ public class ConsoleUI {
     }
 
     /** Edit loop for one visit; leaves when the visit is completed or cancelled, or the pharmacist goes back. */
-    private void runVisit(Pharmacist pharmacist, PendingReturn visit, LocalDate today) {
+    private void runVisit(Staff pharmacist, PendingReturn visit, LocalDate today) {
         boolean walkIn = visit.getVisitNo().isEmpty();
         while (true) {
             renderer.renderSectionStep(1, 3, (walkIn ? "Walk-in return" : "Visit " + visit.getVisitNo()) + ": check the details");
@@ -226,7 +245,7 @@ public class ConsoleUI {
     }
 
     /** Safety checks, counselling, preview and the final confirm. True when the visit was completed. */
-    private boolean finishVisit(Pharmacist pharmacist, PendingReturn visit, LocalDate today) {
+    private boolean finishVisit(Staff pharmacist, PendingReturn visit, LocalDate today) {
         for (int i = 0; i < visit.getGroupCount(); i++) {
             PendingReturn.Group g = visit.getGroup(i);
             if ("UNSURE".equals(g.needle)) {
@@ -275,32 +294,31 @@ public class ConsoleUI {
                 "Refer the patient to their prescribing clinician.",
                 "Do NOT recommend dosage adjustment, skipping or stopping."});
             notice = reader.readYesNo("Referral notice read and acknowledged? (Y/N): ");
+            if (!notice) {
+                renderer.printError("The referral notice must be acknowledged first. Nothing was saved.");
+                return false;
+            }
         }
         boolean counselled = reader.readYesNo("Counselled the patient? (Y/N): ");
         boolean aiUsed = false;
         if (counselled && visit.getGroupCount() > 0 && reader.readYesNo("Get 3 suggested questions from the AI assistant? (Y/N): ")) {
-            PendingReturn.Group g = visit.getGroup(0);
-            String status = g.expiryStatus(today);
             try {
-                String[] questions = app.counsellingQuestions(pharmacist, g.reason, g.condition, status, "");
-                aiUsed = true;
-                renderer.renderPanel("AI SUGGESTED QUESTIONS", questions);
-                try {
-                    app.getFileManager().appendAiLog(LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME), app.generateSlipId(),
-                            "Reason=" + g.reason + ", Cond=" + g.condition + ", Exp=" + status, questions[0] + "\n" + questions[1] + "\n" + questions[2]);
-                } catch (IOException ioe) {
-                    renderer.printWarning("The AI audit log could not be saved: " + ioe.getMessage());
-                }
-            } catch (AIServiceException | ValidationException ase) {
-                renderer.printWarning("AI Service Notice: " + ase.getMessage());
-                renderer.renderPanel("STANDARD 5-STEP CLINICAL COUNSELLING CHECKLIST", AIHelper.getHardcodedChecklist());
+                System.out.println("Please wait: asking the AI assistant...");
+                PenReturnApp.Counselling c = app.counselVisit(pharmacist, visit, today);
+                aiUsed = c.fromAi;
+                if (!c.fromAi) renderer.printWarning("The AI assistant is unavailable; use the checklist.");
+                renderer.renderPanel(c.fromAi ? "AI SUGGESTED QUESTIONS" : "STANDARD 5-STEP CLINICAL COUNSELLING CHECKLIST", c.lines);
+                if (!c.warning.isEmpty()) renderer.printWarning(c.warning);
+            } catch (ValidationException e) {
+                renderer.printError(e.getMessage());
+                return false;
             }
         } else if (counselled) {
             renderer.renderPanel("STANDARD 5-STEP CLINICAL COUNSELLING CHECKLIST", AIHelper.getHardcodedChecklist());
         }
 
         // Bin cards and confirm. Nothing is sealed or saved before this final yes.
-        String[] lines = new String[plan.records.length + plan.replacements.length + 1];
+        String[] lines = new String[plan.records.length + plan.replacements.length + 3];
         int k = 0;
         for (int i = 0; i < plan.records.length; i++) {
             BuiltRecord b = plan.records[i];
@@ -311,6 +329,13 @@ public class ConsoleUI {
             VisitPlan.Replacement r = plan.replacements[i];
             lines[k++] = "Container " + (r.oldId != null ? r.oldId : "(none)") + " can't fit these items. Replace it with " + r.newId + ", then confirm.";
         }
+        boolean sharpsCard = false, penCard = false;
+        for (int i = 0; i < plan.records.length; i++) {
+            if (plan.sharpsIds[i] != null) sharpsCard = true;
+            if (plan.penBodyIds[i] != null) penCard = true;
+        }
+        if (sharpsCard) lines[k++] = VisitPlan.SHARPS_CARD;
+        if (penCard) lines[k++] = VisitPlan.PENBODY_CARD;
         lines[k++] = "Counselled: " + (counselled ? "YES" : "NO") + " | AI used: " + (aiUsed ? "YES" : "NO");
         renderer.renderPanel("VISIT PREVIEW (nothing saved yet)", java.util.Arrays.copyOf(lines, k));
         if (!plan.needsReplacement() && !reader.readYesNo("Complete this visit? (Y/N): ")) {
@@ -333,46 +358,15 @@ public class ConsoleUI {
             renderer.printError(e.getMessage());
         } catch (IOException e) {
             renderer.printError("Could not save: " + e.getMessage());
+        } catch (RuntimeException e) {
+            renderer.printError("Something went wrong: " + e.getMessage() + " Check the returns list before trying again.");
         }
         return false;
     }
 
-    private void runDedicatedCounselling(Staff staff) {
-        renderer.renderSectionStep(1, 1, "Standalone Patient Counselling Consultation");
-        System.out.println("Select Patient Return Reason Context:");
-        System.out.println("  1. SIDE_EFFECTS");
-        System.out.println("  2. DOSE_CHANGE");
-        System.out.println("  3. EXPIRED");
-        System.out.println("  4. NO_LONGER_NEEDED");
-        System.out.println("  5. OTHER");
-        int r = reader.readInt("Reason (1-5): ", 1, 5);
-        String reason = r == 1 ? "SIDE_EFFECTS" : (r == 2 ? "DOSE_CHANGE" : (r == 3 ? "EXPIRED" : (r == 4 ? "NO_LONGER_NEEDED" : "OTHER")));
-
-        String cond = reader.readChoice("Select Condition [EMPTY, PARTIAL, UNOPENED]: ", new String[]{"EMPTY", "PARTIAL", "UNOPENED"});
-        String exp = reader.readChoice("Select Expiry [UNEXPIRED, EXPIRED, UNKNOWN]: ", new String[]{"UNEXPIRED", "EXPIRED", "UNKNOWN"});
-        String note = reader.readOptional("Clinical note (optional): ", 100);
-
-        if ("SIDE_EFFECTS".equalsIgnoreCase(reason)) {
-            renderer.renderPanel("MANDATORY CLINICAL PROTOCOL: ADVERSE REACTION", new String[]{
-                "CRITICAL: Refer patient immediately to their prescribing clinician.",
-                "Do NOT advise dosage changes, stopping medication, or unit modifications."
-            });
-        }
-
-        try {
-            System.out.println("Querying ILMU AI Advisory Service...");
-            String[] questions = app.counsellingQuestions(staff, reason, cond, exp, note);
-            renderer.renderPanel("ADVISORY CLINICAL QUESTIONS", questions);
-        } catch (AIServiceException | ValidationException e) {
-            renderer.printWarning("AI Service Unavailable: " + e.getMessage());
-            renderer.renderPanel("STANDARD 5-STEP CLINICAL CHECKLIST", AIHelper.getHardcodedChecklist());
-        }
-        reader.readLine("\nPress Enter to return to menu...");
-    }
-
     private void sealContainerForPickup(Staff staff) {
         renderer.renderSectionStep(1, 1, "Seal Container for Contractor Pickup");
-        renderer.renderContainerDashboard(app.getContainers(), app.getContainerCount());
+        viewAllContainers(staff);
 
         String id = reader.readNonEmpty("Enter Container ID to SEAL (e.g. SC-B101-01, or 0 to back): ", 20);
         if (id.equals("0")) return;
@@ -400,24 +394,30 @@ public class ConsoleUI {
         reader.readLine("\nPress Enter to continue...");
     }
 
-    private void viewTodayReturns() {
+    private void viewTodayReturns(Staff staff) {
         renderer.renderSectionStep(1, 1, "Today's Return Transactions");
         String today = LocalDate.now().toString();
         int count = 0;
 
-        System.out.printf("  %-15s | %-12s | %-15s | %-7s | %-7s | %-8s\n",
+        System.out.printf("  %-15s | %-12s | %-15s | %-7s | %-7s | %-8s%n",
                 "Slip ID", "Reason", "Wastage Class", "Pens", "Needles", "Attached");
-        System.out.println("  " + "─".repeat(74));
+        System.out.println("  " + renderer.rule(74));
 
-        ReturnRecord[] returns = app.getReturns();
-        for (int i = 0; i < app.getReturnCount(); i++) {
-            ReturnRecord r = returns[i];
-            if (r != null && today.equals(r.getDate())) {
-                count++;
-                System.out.printf("  %-15s | %-12s | %-15s | %7d | %7d | %-8s\n",
-                        r.getSlipId(), r.getReason(), r.getWastageCategory(),
-                        r.getPenBodyCount(), r.getNeedleCount(), (r.isNeedleAttached() ? "YES" : "NO"));
-            }
+        try {
+            SearchPage page;
+            int p = 0;
+            do {
+                page = app.searchReturns(staff, null, today, null, null, p);
+                for (int i = 0; i < page.rows.length; i++) {
+                    ReturnRecord r = page.rows[i];
+                    count++;
+                    System.out.printf("  %-15s | %-12s | %-15s | %7d | %7d | %-8s%n",
+                            r.getSlipId(), r.getReason(), r.getWastageCategory(),
+                            r.getPenBodyCount(), r.getNeedleCount(), (r.isNeedleAttached() ? "YES" : "NO"));
+                }
+            } while (++p < page.pageCount);
+        } catch (ValidationException e) {
+            renderer.printError(e.getMessage());
         }
         if (count == 0) {
             System.out.println("  (No return transactions logged today yet)");
@@ -456,6 +456,8 @@ public class ConsoleUI {
         reader.readLine("\nPress Enter to continue...");
     }
 
+    private static final String[] VOID_CAUSES = {"Wrong count", "Wrong details", "Duplicate", "Other"};
+
     private void showReturnDetail(String slipId, Staff staff) throws ValidationException {
         ReturnDetail d = app.returnDetail(staff, slipId);
         renderer.renderPanel("RETURN " + slipId, d.fieldLines());
@@ -464,9 +466,12 @@ public class ConsoleUI {
             IncidentRecord n = d.incidents[i];
             System.out.println("    " + n.getIncidentId() + " | " + n.getDate() + " | " + n.getType() + " | " + n.getStaffId() + " | " + n.getNote());
         }
-        if (!(staff instanceof Pharmacist) || d.record.isVoided()) return;
+        if (!staff.can("void") || d.record.isVoided()) return;
         if (!reader.readYesNo("Void this return? (Y/N): ")) return;
-        String cause = reader.readNonEmpty("Cause of the void (max 140 characters): ", 140);
+        for (int i = 0; i < VOID_CAUSES.length; i++) System.out.println("  " + (i + 1) + ". " + VOID_CAUSES[i]);
+        int c = reader.readInt("Cause of the void (1-" + VOID_CAUSES.length + ", 0 to keep the return): ", 0, VOID_CAUSES.length);
+        if (c == 0) return;
+        String cause = VOID_CAUSES[c - 1];
         if (!reader.readYesNo("Confirm void of " + slipId + "; its items leave the bins (Y/N): ")) return;
         try {
             app.voidReturn(slipId, staff, cause, LocalDate.now());
@@ -480,10 +485,11 @@ public class ConsoleUI {
     // PHARMACY MANAGER WORKFLOWS
     // =========================================================================
 
-    public void runManagerMenu(PharmacyManager manager) {
+    private void runManagerMenu(Staff manager) {
         boolean active = true;
         while (active) {
             renderer.renderHeader(app.getBranchId(), manager.getName(), manager.getRole());
+            showDashboard(manager);
             String[] options = new String[]{
                 "1. Manage Containers (View Dashboard / Seal)",
                 "2. Record Contractor Pickup & Generate Manifest",
@@ -528,16 +534,25 @@ public class ConsoleUI {
     }
 
     private void manageContainersManager(Staff staff) {
-        renderer.renderContainerDashboard(app.getContainers(), app.getContainerCount());
+        viewAllContainers(staff);
         String warn = app.fillWarning();
         if (!warn.isEmpty()) renderer.printWarning(warn);
         System.out.println("\nOptions: [1] Seal Active Container  [0] Back");
         if (reader.readInt("Choice > ", 0, 1) == 1) sealContainerForPickup(staff);
     }
 
-    private void recordContractorPickup(PharmacyManager manager) {
+    private void recordContractorPickup(Staff manager) {
         renderer.renderSectionStep(1, 1, "Contractor Waste Pickup & Manifest Dispatch");
-        CollectionContainer[] sealed = app.sealedContainers();
+        CollectionContainer[] sealed;
+        try {
+            CollectionContainer[] all = app.containerList(manager);
+            int n = 0;
+            for (int i = 0; i < all.length; i++) if ("SEALED".equalsIgnoreCase(all[i].getStatus())) all[n++] = all[i]; // all is a copy
+            sealed = java.util.Arrays.copyOf(all, n);
+        } catch (ValidationException e) {
+            renderer.printError(e.getMessage());
+            return;
+        }
         if (sealed.length == 0) {
             renderer.printWarning("There are no SEALED containers to pick up.");
             reader.readLine("Press Enter to continue...");
@@ -558,7 +573,9 @@ public class ConsoleUI {
             ids[i] = sealed[n - 1].getContainerId();
         }
         String date = reader.readLine("Pickup date yyyy-MM-dd (Enter for today): ");
-        String[] names = app.contractorNames();
+        String[] names;
+        try { names = app.contractorNames(manager); }
+        catch (ValidationException e) { renderer.printError(e.getMessage()); return; }
         for (int i = 0; i < names.length; i++) System.out.println("  " + (i + 1) + ". " + names[i]);
         String contractor = reader.readLine(names.length == 0 ? "Contractor name: " : "Contractor (number of an earlier name, or type a name): ");
         int earlier = listNumber(contractor, names.length);
@@ -648,7 +665,7 @@ public class ConsoleUI {
         try {
             LocalDate today = LocalDate.now();
             String month = PenReturnApp.reportMonth(readMonth(), today);
-            String[] names = app.getFileManager().importFileNames();
+            String[] names = app.importNames(staff);
             System.out.println("  Import folder: " + app.getFileManager().getImportsDir());
             if (names.length == 0) System.out.println("  (No files there; the report will cover this branch only)");
             for (int i = 0; i < names.length; i++) System.out.println("  " + (i + 1) + ". " + names[i]);
@@ -696,13 +713,13 @@ public class ConsoleUI {
     // ADMINISTRATOR WORKFLOWS
     // =========================================================================
 
-    public void runAdminMenu(Administrator admin) {
+    private void runAdminMenu(Staff admin) {
         boolean active = true;
         while (active) {
             renderer.renderHeader(app.getBranchId(), admin.getName(), admin.getRole());
             String[] options = new String[]{
-                "1. System Operational Statistics & KPI Overview",
-                "2. View AI Advisory Audit Log (Paged Viewer)",
+                "1. Key Figures (current month)",
+                "2. View AI Advisory Audit Log (newest first)",
                 "3. View Data File Integrity & Record Counts",
                 "4. View Active System Configuration Parameters",
                 "5. Staff Management (add / deactivate / reactivate / reset PIN)",
@@ -713,16 +730,16 @@ public class ConsoleUI {
             int choice = reader.readInt("Choice > ", 0, 5);
             switch (choice) {
                 case 1:
-                    viewSystemStatistics();
+                    viewKeyFigures(admin);
                     break;
                 case 2:
-                    viewPagedAiLogs();
+                    viewPagedAiLogs(admin);
                     break;
                 case 3:
-                    viewDataFileIntegrity();
+                    viewDataFileIntegrity(admin);
                     break;
                 case 4:
-                    viewSystemConfig();
+                    viewSystemConfig(admin);
                     break;
                 case 5:
                     staffManagement(admin);
@@ -769,70 +786,58 @@ public class ConsoleUI {
         }
     }
 
-    private void viewSystemStatistics() {
-        renderer.renderSectionStep(1, 1, "System Operational KPI Summary");
-        int totalReturns = app.getReturnCount();
-        int totalPens = 0;
-        int totalNeedles = 0;
-        int breaches = 0;
-        int counselled = 0;
-
-        ReturnRecord[] arr = app.getReturns();
-        for (int i = 0; i < totalReturns; i++) {
-            if (arr[i] != null && !arr[i].isVoided()) {
-                totalPens += arr[i].getPenBodyCount();
-                totalNeedles += arr[i].getNeedleCount();
-                if (arr[i].isNeedleAttached()) breaches++;
-                if (arr[i].isCounselled()) counselled++;
-            }
+    private void viewKeyFigures(Staff admin) {
+        renderer.renderSectionStep(1, 1, "Key Figures");
+        try {
+            PenReturnApp.Kpis k = app.kpis(admin, LocalDate.now());
+            renderer.renderPanel("KEY FIGURES FOR " + k.month, new String[]{
+                "Records:                 " + k.records,
+                "Pens:                    " + k.pens,
+                "Loose needles:           " + k.looseNeedles,
+                "Incidents:               " + k.incidents,
+                "Voided records:          " + k.voided,
+                "AI replies shown:        " + k.aiReplies,
+                "AI failures:             " + k.aiFailures,
+                "Pending visits today:    " + k.pendingVisits
+            });
+            renderer.renderContainerDashboard(k.activeContainers, k.activeContainers.length);
+        } catch (ValidationException e) {
+            renderer.printError(e.getMessage());
         }
-
-        String[] stats = new String[]{
-            "Total Lifetime Return Slips:         " + totalReturns,
-            "Total Pen Device Units Diverted:     " + totalPens,
-            "Total Sharps & Needles Secured:      " + totalNeedles,
-            "Needle-Attached Safety Breaches:     " + breaches + " (100% Never-Refuse Protocol)",
-            "Clinical Counselling Sessions:       " + counselled,
-            "Active Storage Containers:           " + app.getContainerCount(),
-            "Contractor Pickup Manifests:         " + app.manifestCount(),
-            "Incident Reports Logged:             " + IncidentRecord.countCounted(app.getIncidents(), app.getIncidentCount(), app.getReturns(), app.getReturnCount())
-        };
-        renderer.renderPanel("PENRETURN PLATFORM KPIS", stats);
         reader.readLine("\nPress Enter to continue...");
     }
 
-    private void viewPagedAiLogs() {
-        renderer.renderSectionStep(1, 1, "AI Advisory Audit Log Viewer (Paged)");
-        int[] outCount = new int[1];
-        FileManager.AiLogEntry[] logs = app.getFileManager().loadAiLogs(outCount);
-        int total = outCount[0];
-
-        if (total == 0) {
+    private void viewPagedAiLogs(Staff admin) {
+        renderer.renderSectionStep(1, 1, "AI Advisory Audit Log (newest first)");
+        FileManager.AiLogEntry[] logs;
+        try { logs = app.aiLog(admin); }
+        catch (ValidationException e) { renderer.printError(e.getMessage()); return; }
+        if (logs.length == 0) {
             System.out.println("  (AI log is empty: no interactions logged yet)");
             reader.readLine("\nPress Enter to continue...");
             return;
         }
 
-        int pageSize = 5;
-        int totalPages = (total + pageSize - 1) / pageSize;
+        int pageSize = 10;
+        int totalPages = (logs.length + pageSize - 1) / pageSize;
         int currentPage = 1;
 
         while (true) {
             int start = (currentPage - 1) * pageSize;
-            int end = Math.min(start + pageSize, total);
+            int end = Math.min(start + pageSize, logs.length);
 
-            System.out.printf("\n=== AI INTERACTION AUDIT LOG (Page %d of %d | Total Entries: %d) ===\n",
-                    currentPage, totalPages, total);
+            System.out.printf("%n=== AI INTERACTION AUDIT LOG (Page %d of %d | Total Entries: %d) ===%n",
+                    currentPage, totalPages, logs.length);
 
             for (int i = start; i < end; i++) {
                 FileManager.AiLogEntry e = logs[i];
-                System.out.println("─".repeat(78));
-                System.out.printf("Entry #%d | Time: %s | Slip ID: %s\n", (i + 1), e.timestamp, e.slipId);
+                System.out.println(renderer.rule(78));
+                System.out.printf("Entry #%d | Time: %s | Slip ID: %s%n", (i + 1), e.timestamp, e.slipId);
                 System.out.println("Summary Context: " + e.summary);
                 System.out.println("Decoded AI Response:");
                 System.out.println("  " + e.reply.replace("\n", "\n  "));
             }
-            System.out.println("─".repeat(78));
+            System.out.println(renderer.rule(78));
 
             System.out.println("Controls: [N]ext Page  [P]revious Page  [0] Return to Menu");
             String cmd = reader.readLine("Command > ").toUpperCase();
@@ -846,56 +851,29 @@ public class ConsoleUI {
         }
     }
 
-    private void viewDataFileIntegrity() {
+    private void viewDataFileIntegrity(Staff admin) {
         renderer.renderSectionStep(1, 1, "Persistent Data File Integrity Verification");
-        String[] integrity = app.getFileManager().getDataFileIntegritySummary();
-        renderer.renderPanel("DATA DIRECTORY LEDGER STATUS", integrity);
+        try {
+            String[][] rows = app.integrityRows(admin);
+            String[] lines = new String[rows.length];
+            for (int i = 0; i < rows.length; i++) lines[i] = String.format("%-16s | valid lines %5s | skipped lines %5s", rows[i][0], rows[i][1], rows[i][2]);
+            renderer.renderPanel("DATA DIRECTORY LEDGER STATUS", lines);
+        } catch (ValidationException e) {
+            renderer.printError(e.getMessage());
+        }
         reader.readLine("\nPress Enter to continue...");
     }
 
-    private void viewSystemConfig() {
+    private void viewSystemConfig(Staff admin) {
         renderer.renderSectionStep(1, 1, "Active System Configuration");
-        String[] keys = app.getFileManager().getConfigKeys();
-        String[] vals = app.getFileManager().getConfigValues();
-        String[] lines = new String[keys.length];
-
-        for (int i = 0; i < keys.length; i++) {
-            String val = vals[i];
-            if (keys[i].toUpperCase().contains("KEY") && val.length() > 4) {
-                val = val.substring(0, 4) + "********";
-            }
-            lines[i] = String.format("%-18s = %s", keys[i], val);
+        try {
+            String[][] rows = app.configRows(admin);
+            String[] lines = new String[rows.length];
+            for (int i = 0; i < rows.length; i++) lines[i] = String.format("%-18s = %s", rows[i][0], rows[i][1]);
+            renderer.renderPanel("CONFIGURATION PARAMETERS (config.txt, read only)", lines);
+        } catch (ValidationException e) {
+            renderer.printError(e.getMessage());
         }
-        renderer.renderPanel("CONFIGURATION PARAMETERS (config.txt)", lines);
         reader.readLine("\nPress Enter to continue...");
-    }
-
-    // =========================================================================
-    // MULTILINGUAL PATIENT PLACARD (READ-ONLY DISPLAY)
-    // =========================================================================
-
-    public void showPatientInstructions() {
-        renderer.renderSectionStep(1, 1, "Patient Instructional Display Placard");
-        System.out.println("Select Patient Language / Pilih Bahasa / 选择语言 / மொழியைத் தேர்ந்தெடுக்கவும்:");
-        System.out.println("  1. English (EN)");
-        System.out.println("  2. Bahasa Melayu (BM)");
-        System.out.println("  3. Chinese (ZH)");
-        System.out.println("  4. Tamil (TA)");
-        System.out.println("  0. Return");
-
-        int choice = reader.readInt("Choice > ", 0, 4);
-        if (choice == 0) return;
-
-        String lang = "en";
-        switch (choice) {
-            case 1: lang = "en"; break;
-            case 2: lang = "bm"; break;
-            case 3: lang = "zh"; break;
-            case 4: lang = "ta"; break;
-        }
-
-        String content = app.getFileManager().readInstructionFile(lang);
-        System.out.println("\n" + content);
-        reader.readLine("\nPress [Enter] to exit patient display placard...");
     }
 }

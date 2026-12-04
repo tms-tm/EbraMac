@@ -26,7 +26,7 @@ import java.time.format.DateTimeFormatter;
  *   GET  /api/placard    -> the patient placard text for one language
  *
  * The staff routes under /api/staff/ are in StaffApi (reference: docs/STAFF_API.md).
- * Contains no System.out calls; the caller decides how to report the address.
+ * Only serve() and main() print; the server itself does not.
  * Run on its own with:  java -cp bin penreturn.PatientServer
  */
 public class PatientServer {
@@ -366,14 +366,33 @@ public class PatientServer {
         return "application/octet-stream";
     }
 
-    /** Standalone launcher for running only the patient web app. */
-    public static void main(String[] args) throws IOException {
-        PenReturnApp app = new PenReturnApp();
+    /** Starts the web server on the configured port and prints the addresses; the server threads keep the program running. */
+    static void serve(PenReturnApp app) throws IOException {
         FileManager fm = app.getFileManager();
         int port = 8080;
         try { port = Integer.parseInt(fm.getConfig("PWA_PORT", "8080")); } catch (NumberFormatException ignored) { }
         PatientServer s = new PatientServer(app, port);
-        s.start();
-        System.out.println("Patient screen running at " + s.getLanAddress() + ". Press Ctrl+C to stop.");
+        try {
+            s.start();
+        } catch (java.net.BindException e) {
+            throw new IOException("Port " + port + " is already in use. Set another PWA_PORT in config.txt.", e);
+        }
+        String[] warnings = fm.getWarnings();
+        for (int i = 0; i < warnings.length; i++) System.out.println("[WARNING] " + warnings[i]);
+        fm.clearWarnings();
+        System.out.println("PenReturn web server running. Patient screen: " + s.getLanAddress() + "/  Staff screens: "
+                + s.getLanAddress() + "/staff/  Press Ctrl+C to stop.");
+    }
+
+    /** Standalone launcher for running only the web server. */
+    public static void main(String[] args) {
+        FileManager fm = new FileManager();
+        try {
+            AppLock.acquire(fm.getDataDir(), AppLock::askConsole); // before anything can write
+            serve(new PenReturnApp(fm));
+        } catch (IOException e) {
+            System.err.println(e.getMessage());
+            System.exit(1);
+        }
     }
 }
