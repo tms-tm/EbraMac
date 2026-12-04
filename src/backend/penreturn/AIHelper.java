@@ -29,6 +29,12 @@ public class AIHelper {
         this.model = (model != null && !model.trim().isEmpty()) ? model.trim() : "ilmu-glm-5.3";
     }
 
+    /** True when there is a real API key (not empty, not the example text). */
+    boolean isConfigured() {
+        return !(apiKey.isEmpty() || apiKey.equalsIgnoreCase("YOUR_ACTUAL_API_KEY") ||
+                apiKey.equalsIgnoreCase("YOUR_API_KEY_HERE") || apiKey.equalsIgnoreCase("dummy"));
+    }
+
     /**
      * Executes an HTTP POST request to the ILMUCode API endpoint with strict timeouts.
      * All AI interactions go through this single method.
@@ -38,8 +44,7 @@ public class AIHelper {
      * @throws AIServiceException on connection error, timeout, non-200 HTTP code, or empty key
      */
     public String ask(String prompt) throws AIServiceException {
-        if (apiKey.isEmpty() || apiKey.equalsIgnoreCase("YOUR_ACTUAL_API_KEY") ||
-                apiKey.equalsIgnoreCase("YOUR_API_KEY_HERE") || apiKey.equalsIgnoreCase("dummy")) {
+        if (!isConfigured()) {
             throw new AIServiceException("AI Service is unconfigured: valid API_KEY missing in config.txt.");
         }
 

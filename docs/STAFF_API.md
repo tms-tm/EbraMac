@@ -96,3 +96,18 @@ The summary is made only on request. The report is built again from the current 
 ## Chatbot lines in the AI log and KPIs
 
 Patient chat (`POST /api/chat`) logs use slip ID `CHAT`. `aiFailures` counts replies starting `FAILED:` (no key, HTTP error, timeout, no content) or `REJECTED:`. Replies starting `FIXED:` count as neither: urgent and referral texts, and the cases where the AI was not called (assistant busy, instruction sheet missing). A `NOT_COVERED` answer from the AI is logged as "Please ask the pharmacist." and counts in `aiReplies`.
+
+## Patient voice (`POST /api/match`)
+
+Patient route, no login. Same guards as every `POST` (local only, JSON, 8 KB). Code: `src/backend/penreturn/SpeechMatcher.java`; page side: `src/frontend/patient/app.js`.
+
+| Body | Response | Errors |
+|---|---|---|
+| `{language:"en|bm", screen, transcript, confirming?}` | `{kind, id, text}` | 400 `validation`: unchecked or non en/bm language, unknown screen, empty transcript |
+
+- `screen`: `start`, `mode`, `needle`, `count`, `state`, `year`, `month`, `reason`, `reason_empty` (empty pens), `more`, `loose`, `loose_only`, `summary`, `success`, `fail`, and the dialogs `confirm` (start over), `remove`, `idle`. The option list of each screen is held by the server; the request cannot add to it.
+- `kind`: `match` (apply `id`), `tap` (`submit`, `start_over`, `done`, `confirm_yes`, `remove_yes`: point at the button, never press it), `suggest` (the AI's pick: highlight it, apply only after a tap or "yes"), `confirm` / `dismiss` (answer to a suggestion, only with `confirming:true`), `one_step` (two commands at once), `urgent` (show `text`), `none` ("I didn't understand", change nothing).
+- Java matches the whole utterance against English or Bahasa Melayu tables. The AI is asked only when nothing matches, on screens with something to pick: it gets the transcript with long numbers masked (7 or more digits, so every 9+ one), cut at 200 characters, and the screen's options without the tap-only ones. Anything but exactly one listed id or `NONE` is refused. At most 2 AI calls at a time, outside the app lock, at least 3 s apart and at most 3 a minute per screen; without an API key, or when throttled, the answer is `none` and nothing is logged.
+- `ai_log.txt` slip ID `AGENT`, summary `lang=.., screen=..`; the reply is the suggested id, `REJECTED:`, `FAILED:` or `FIXED:` (AI busy or answered `NONE`). What was said is never logged.
+- `GET /api/state` gives `micLanguages`: the checked languages among en and bm, with or without an API key. The browser's speech recognition needs internet and may send audio to the browser vendor; PenReturn stores no audio. Known limit: a spoken name, or a number spoken as words, cannot be reliably masked.
+

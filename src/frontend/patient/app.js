@@ -109,6 +109,23 @@ const TXT = {
   chat_wait: ['Please wait…', 'Sila tunggu…', '请稍候…', 'காத்திருக்கவும்…'],
   chat_answer: ['Answer', 'Jawapan', '回答', 'பதில்'],
   chat_urgent: ['Urgent', 'Segera', '紧急', 'அவசரம்'],
+  v_start: ['Use voice', 'Guna suara', '使用语音', 'குரலைப் பயன்படுத்து'],
+  v_stop: ['Stop voice', 'Henti suara', '停止语音', 'குரலை நிறுத்து'],
+  v_note: [
+    "Voice needs internet and your browser's speech service.",
+    'Suara memerlukan internet dan perkhidmatan pertuturan pelayar anda.',
+    '语音功能需要网络和浏览器的语音服务。',
+    'குரலுக்கு இணையமும் உலாவியின் பேச்சுச் சேவையும் தேவை.'
+  ],
+  v_listening: ['Listening.', 'Sedang mendengar.', '正在聆听。', 'கேட்கிறது.'],
+  v_none: ["I didn't understand.", 'Saya tidak faham.', '我没有听懂。', 'எனக்குப் புரியவில்லை.'],
+  v_one: ['One step at a time, please.', 'Satu langkah pada satu masa.', '请一次只做一步。', 'ஒரு நேரத்தில் ஒரு படி மட்டும்.'],
+  v_tap: ['Please tap “{x}” to confirm.', 'Sila tekan “{x}” untuk mengesahkan.', '请点按“{x}”确认。', 'உறுதிப்படுத்த “{x}” என்பதைத் தட்டவும்.'],
+  v_mean: ['Did you mean “{x}”? Tap it or say yes.', 'Adakah anda maksudkan “{x}”? Tekan atau sebut ya.', '您是指“{x}”吗？请点按或说“是”。', '“{x}” என்று சொன்னீர்களா? தட்டவும் அல்லது ஆம் என்று சொல்லவும்.'],
+  v_set: ['Number: {n}. Say next, or tap Next.', 'Nombor: {n}. Sebut seterusnya, atau tekan Seterusnya.', '数量：{n}。请说“下一步”或点按“下一步”。', 'எண்: {n}. அடுத்து என்று சொல்லவும் அல்லது தட்டவும்.'],
+  v_say_number: ['Say a number, or next.', 'Sebut nombor, atau seterusnya.', '请说一个数字，或说“下一步”。', 'ஓர் எண்ணை அல்லது அடுத்து என்று சொல்லவும்.'],
+  v_blocked: ['The microphone is not available. Please tap the buttons.', 'Mikrofon tidak tersedia. Sila tekan butang.', '无法使用麦克风。请点按按钮。', 'ஒலிவாங்கி கிடைக்கவில்லை. பொத்தான்களைத் தட்டவும்.'],
+  v_offline: ['Voice is not working. It needs internet. Please tap the buttons.', 'Suara tidak berfungsi. Internet diperlukan. Sila tekan butang.', '语音无法使用，需要网络。请点按按钮。', 'குரல் வேலை செய்யவில்லை. இணையம் தேவை. பொத்தான்களைத் தட்டவும்.'],
   err_see: ['Please see the pharmacist.','Sila berjumpa ahli farmasi.', '请找药剂师。', 'தயவுசெய்து மருந்தாளரைப் பாருங்கள்.'],
   err_expiry: ['Check the date or choose another reason.', 'Semak tarikh atau pilih sebab lain.', '请检查日期，或选择其他原因。', 'தேதியைச் சரிபாருங்கள் அல்லது வேறு காரணத்தைத் தேர்ந்தெடுங்கள்.'],
   err_empty: ['Empty pens cannot be expired. Please choose another reason.', 'Pen kosong tidak boleh dipilih sebagai tamat tempoh. Sila pilih sebab lain.', '已用完的笔不能选“已过期”。请选择其他原因。', 'காலி பேனாக்களுக்கு "காலாவதியானது" என்பதைத் தேர்ந்தெடுக்க முடியாது. வேறு காரணத்தைத் தேர்ந்தெடுங்கள்.'],
@@ -127,9 +144,10 @@ const MAX_GROUPS = 5;
 
 let allowed = ['en'];
 let chatLangs = []; // from the server; the chatbot is English and Bahasa Melayu only
+let micLangs = []; // from the server; voice is English and Bahasa Melayu only
 let S, nav;
 let sid = 0; // bumped on every reset so late network replies are ignored
-let warnTimer, resetTimer, doneTimer, idleWarned = false;
+let doneTimer, idleWarned = false;
 
 function fresh(lang) {
   sid++;
@@ -166,8 +184,9 @@ function tick() {
   s.append(p);
   return s;
 }
-const choice = (label, selected, onclick) =>
-  h('button', { type: 'button', class: 'btn choice', 'aria-pressed': selected ? 'true' : 'false', onclick }, tick(), h('span', null, label));
+// data-opt is the option id the server's voice tables use (SpeechMatcher)
+const choice = (label, selected, onclick, opt) =>
+  h('button', { type: 'button', class: 'btn choice', 'aria-pressed': selected ? 'true' : 'false', 'data-opt': opt, onclick }, tick(), h('span', null, label));
 
 /* ---------- navigation ---------- */
 function go(n, gi, extra) {
@@ -191,7 +210,7 @@ function newGroup() {
   go('needle', S.groups.length);
 }
 function afterGroups() { go(S.looseNeedles === null ? 'loose' : 'summary'); }
-function resetAll() { fresh(allowed.includes('en') ? 'en' : allowed[0]); hideModal(); idleWarned = false; show(); }
+function resetAll() { micOff(); fresh(allowed.includes('en') ? 'en' : allowed[0]); hideModal(); idleWarned = false; show(); }
 
 /* ---------- screens ---------- */
 const view = {};
@@ -202,13 +221,13 @@ function takeErr() { const m = S.err; S.err = ''; return m ? h('p', { class: 'al
 view.start = () => {
   const c = [
     h1(t('start_title')),
-    h('button', { type: 'button', class: 'btn primary big', onclick: () => go('mode') }, t('start_btn')),
-    chatLangs.includes(S.lang) && h('button', { type: 'button', class: 'btn big second', onclick: openChat }, t('ask_btn'))
+    h('button', { type: 'button', class: 'btn primary big', 'data-opt': 'start', onclick: () => go('mode') }, t('start_btn')),
+    chatLangs.includes(S.lang) && h('button', { type: 'button', class: 'btn big second', 'data-opt': 'ask', onclick: openChat }, t('ask_btn'))
   ];
   if (allowed.length > 1) {
     c.push(h('section', { class: 'langs', 'aria-labelledby': 'lh' },
       h('h2', { id: 'lh' }, t('lang_label')),
-      h('div', { class: 'stack' }, allowed.map(l => choice(LANG_NAME[l], l === S.lang, () => { S.lang = l; show(); })))));
+      h('div', { class: 'stack' }, allowed.map(l => choice(LANG_NAME[l], l === S.lang, () => { S.lang = l; show(); }, 'lang_' + l)))));
   }
   c.push(h('p', { class: 'staff' }, h('a', { class: 'btn', href: '/staff/index.html' }, t('staff_btn'))));
   return c;
@@ -217,22 +236,22 @@ view.start = () => {
 view.mode = () => [
   h1(t('mode_title')),
   h('div', { class: 'stack' },
-    choice(t('mode_pens'), false, () => { S.needleOnly = false; newGroup(); }),
-    choice(t('mode_needles'), false, () => { S.needleOnly = true; S.groups = []; S.looseNeedles = null; S.loose = 1; go('loose'); }))
+    choice(t('mode_pens'), false, () => { S.needleOnly = false; newGroup(); }, 'pens'),
+    choice(t('mode_needles'), false, () => { S.needleOnly = true; S.groups = []; S.looseNeedles = null; S.loose = 1; go('loose'); }, 'needles'))
 ];
 
 view.needle = e => {
   loadDraft(e.gi);
   return [kicker(e.gi), h1(t('needle_q')),
     h('div', { class: 'stack' }, [['YES', 'yes'], ['NO', 'no'], ['UNSURE', 'unsure']].map(([v, k]) =>
-      choice(t(k), S.draft.needle === v, () => { S.draft.needle = v; go('count', e.gi); })))];
+      choice(t(k), S.draft.needle === v, () => { S.draft.needle = v; go('count', e.gi); }, v)))];
 };
 
 /* Stepper: [-] number [+], optional [-10] [+10] row. Buttons disable at the limits. */
 function stepper(value, set, min, max, lessKey, moreKey, ten) {
   const num = h('div', { class: 'num', 'aria-hidden': 'true' }, String(value));
   const live = h('span', { class: 'sr', role: 'status' }, String(value));
-  const mk = (label, aria, d) => h('button', { type: 'button', class: 'btn', 'aria-label': aria, onclick: () => upd(d) }, label);
+  const mk = (label, aria, d) => h('button', { type: 'button', class: 'btn', 'aria-label': aria, onclick: () => { clearSuggestion(); upd(d); } }, label);
   const btns = [[mk('−', t(lessKey), -1), -1], [mk('+', t(moreKey), 1), 1]];
   if (ten) btns.push([mk('−10', t(lessKey) + ' (10)', -10), -10], [mk('+10', t(moreKey) + ' (10)', 10), 10]);
   function upd(d) {
@@ -241,6 +260,7 @@ function stepper(value, set, min, max, lessKey, moreKey, ten) {
   }
   function sync() { for (const [b, d] of btns) b.disabled = d < 0 ? value + d < min && value <= min : value + d > max && value >= max; }
   sync();
+  setStep = v => upd(v - value);
   return [h('div', { class: 'stepper' }, btns[0][0], num, btns[1][0]), live,
     ten ? h('div', { class: 'quick' }, btns[2][0], btns[3][0]) : null];
 }
@@ -250,7 +270,7 @@ view.count = e => {
   if (!S.draft.penCount) S.draft.penCount = 1;
   return [kicker(e.gi), h1(t('count_q')), h('p', { class: 'hint' }, t('count_hint')),
     stepper(S.draft.penCount, v => { S.draft.penCount = v; }, 1, 20, 'fewer_pens', 'more_pens', false),
-    h('button', { type: 'button', class: 'btn primary', onclick: () => go('state', e.gi) }, t('next'))];
+    h('button', { type: 'button', class: 'btn primary', 'data-opt': 'next', onclick: () => go('state', e.gi) }, t('next'))];
 };
 
 view.state = e => {
@@ -267,7 +287,7 @@ view.state = e => {
           if (S.draft.expiryMonth === 'NONE') delete S.draft.expiryMonth;
           go('year', e.gi);
         }
-      })))];
+      }, v)))];
 };
 
 view.year = e => {
@@ -276,8 +296,8 @@ view.year = e => {
   for (let y = y0; y <= y0 + 13; y++) years.push(y); // 5 years back to 8 years ahead
   const cur = /^\d{4}-/.test(S.draft.expiryMonth || '') ? +S.draft.expiryMonth.slice(0, 4) : null;
   return [kicker(e.gi), takeErr(), h1(t('year_q')), h('p', { class: 'hint' }, t('year_hint')),
-    h('div', { class: 'grid', style: 'margin-bottom:18px' }, years.map(y => choice(String(y), cur === y, () => go('month', e.gi, { year: y })))),
-    choice(t('cant_read'), S.draft.expiryMonth === 'UNREADABLE', () => { S.draft.expiryMonth = 'UNREADABLE'; go('reason', e.gi); })];
+    h('div', { class: 'grid', style: 'margin-bottom:18px' }, years.map(y => choice(String(y), cur === y, () => go('month', e.gi, { year: y }), 'y' + y))),
+    choice(t('cant_read'), S.draft.expiryMonth === 'UNREADABLE', () => { S.draft.expiryMonth = 'UNREADABLE'; go('reason', e.gi); }, 'cant_read')];
 };
 
 view.month = e => {
@@ -286,7 +306,7 @@ view.month = e => {
   return [kicker(e.gi), h1(t('month_q') + ' (' + e.year + ')'),
     h('div', { class: 'grid' }, TXT.months[li()].map((m, i) => {
       const v = e.year + '-' + String(i + 1).padStart(2, '0');
-      return choice(m, sel === v, () => { S.draft.expiryMonth = v; go('reason', e.gi); });
+      return choice(m, sel === v, () => { S.draft.expiryMonth = v; go('reason', e.gi); }, 'm' + (i + 1));
     }))];
 };
 
@@ -301,14 +321,14 @@ view.reason = e => {
       if (S.toSummary) go('summary');
       else if (S.groups.length < MAX_GROUPS) go('more', e.gi);
       else afterGroups();
-    })))];
+    }, r)))];
 };
 
 view.more = () => [
   h1(t('more_q')),
   h('div', { class: 'stack' },
-    choice(t('more_yes'), false, () => newGroup()),
-    choice(t('more_no'), false, afterGroups))
+    choice(t('more_yes'), false, () => newGroup(), 'more_yes'),
+    choice(t('more_no'), false, afterGroups, 'more_no'))
 ];
 
 view.loose = () => {
@@ -316,7 +336,7 @@ view.loose = () => {
   if (S.loose < min) S.loose = min;
   return [h1(t(S.needleOnly ? 'loose_q_only' : 'loose_q')), h('p', { class: 'hint' }, t('loose_hint')),
     stepper(S.loose, v => { S.loose = v; }, min, 100, 'fewer_needles', 'more_needles', true),
-    h('button', { type: 'button', class: 'btn primary', onclick: () => { S.looseNeedles = S.loose; go('summary'); } }, t('next'))];
+    h('button', { type: 'button', class: 'btn primary', 'data-opt': 'next', onclick: () => { S.looseNeedles = S.loose; go('summary'); } }, t('next'))];
 };
 
 function fmtExpiry(v) {
@@ -343,7 +363,7 @@ view.summary = () => {
   return [takeErr(), h1(t('summary_title')), h('ul', { class: 'rows' }, rows),
     S.groups.some(g => g.reason === 'SIDE_EFFECTS') && h('p', { class: 'note', role: 'note' }, t('side_notice')),
     h('p', { class: 'note plain' }, t('guidance')),
-    h('button', { type: 'button', class: 'btn primary', id: 'submit', onclick: submitVisit }, t('submit'))];
+    h('button', { type: 'button', class: 'btn primary', id: 'submit', 'data-opt': 'submit', onclick: submitVisit }, t('submit'))];
 };
 
 view.success = () => [
@@ -351,7 +371,7 @@ view.success = () => [
   h('p', { class: 'visit' }, S.visitNo),
   h('p', null, t('done_give')),
   h('p', { class: 'note plain' }, t('guidance')),
-  h('button', { type: 'button', class: 'btn primary', onclick: resetAll }, t('done_btn'))
+  h('button', { type: 'button', class: 'btn primary', 'data-opt': 'done', onclick: resetAll }, t('done_btn'))
 ];
 
 view.fail = () => [h1(t('err_see'))];
@@ -408,10 +428,14 @@ async function sendQuestion() {
 /* ---------- render ---------- */
 function show() {
   const e = nav[nav.length - 1];
+  viewNo++; pending = null; setStep = null;
+  stopSpeaking();
+  if (!micHere()) micOff();
+  else if (rec && rec.lang !== REC_LANG[S.lang]) { pauseRec(); listen(); }
   document.documentElement.lang = HTML_LANG[S.lang];
   const canAsk = chatLangs.includes(S.lang) && !['start', 'chat', 'success', 'fail'].includes(e.n);
   const main = h('main', { class: 'wrap' }, h('div', { class: 'head' }, h('p', { class: 'brand' }, 'PenReturn'),
-    canAsk && h('button', { type: 'button', class: 'btn ask', onclick: openChat }, t('ask_btn'))), view[e.n](e));
+    canAsk && h('button', { type: 'button', class: 'btn ask', onclick: openChat }, t('ask_btn'))), micHere() && voiceBox(), view[e.n](e));
   document.getElementById('app').replaceChildren(main);
   const bar = document.getElementById('bar');
   bar.replaceChildren();
@@ -420,7 +444,7 @@ function show() {
   if (e.n === 'start') endStaffSession();
   if (e.n !== 'start') {
     if (e.n !== 'success') bar.append(h('button', { type: 'button', class: 'btn', onclick: back }, t('back')));
-    bar.append(h('button', { type: 'button', class: 'btn', onclick: ended ? resetAll : askHome }, t('home')));
+    bar.append(h('button', { type: 'button', class: 'btn', 'data-opt': 'start_over', onclick: ended ? resetAll : askHome }, t('home')));
   }
   const heading = main.querySelector('h1');
   if (heading) heading.focus({ preventScroll: true });
@@ -438,24 +462,27 @@ function endStaffSession() {
 window.addEventListener('pageshow', e => { if (e.persisted && nav[nav.length - 1].n === 'start') endStaffSession(); });
 
 /* ---------- modal (start over, idle warning) ---------- */
-function showModal(title, text, buttons) {
+function showModal(kind, title, text, buttons) {
   const m = document.getElementById('modal');
+  viewNo++; pending = null; modalKind = kind;
+  stopSpeaking();
   m.replaceChildren(h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'mt', 'aria-describedby': 'md' },
-    h('h2', { id: 'mt' }, title), h('p', { id: 'md' }, text),
-    h('div', { class: 'stack' }, buttons.map((b, i) => h('button', { type: 'button', class: 'btn' + (i === 0 ? ' primary' : ''), onclick: b.fn }, b.label)))));
+    h('h2', { id: 'mt' }, title), h('p', { id: 'md' }, text), h('p', { id: 'mmsg', class: 'vmsg', role: 'status' }),
+    h('div', { class: 'stack' }, buttons.map((b, i) => h('button', { type: 'button', class: 'btn' + (i === 0 ? ' primary' : ''), 'data-opt': b.opt, onclick: b.fn }, b.label)))));
   m.hidden = false;
   for (const id of ['app', 'bar']) document.getElementById(id).inert = true;
   m.querySelector('button').focus();
 }
 function hideModal() {
   const m = document.getElementById('modal');
+  if (modalKind) { viewNo++; pending = null; modalKind = null; stopSpeaking(); }
   m.hidden = true; m.replaceChildren();
   for (const id of ['app', 'bar']) document.getElementById(id).inert = !!S.sending;
 }
 function askRemove(i) {
-  showModal(t('remove_title'), t('remove_text'), [
-    { label: t('remove_no'), fn: () => { hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); } },
-    { label: t('remove_yes'), fn: () => {
+  showModal('remove', t('remove_title'), t('remove_text'), [
+    { opt: 'remove_no', label: t('remove_no'), fn: () => { hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); } },
+    { opt: 'remove_yes', label: t('remove_yes'), fn: () => {
       hideModal();
       S.groups.splice(i, 1); S.draftGi = null; S.toSummary = false;
       nav = [{ n: 'start' }, { n: 'mode' }];
@@ -465,34 +492,270 @@ function askRemove(i) {
     } }]);
 }
 function askHome() {
-  showModal(t('confirm_title'), t('confirm_text'), [
-    { label: t('confirm_no'), fn: () => { hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); } },
-    { label: t('confirm_yes'), fn: resetAll }]);
+  showModal('confirm', t('confirm_title'), t('confirm_text'), [
+    { opt: 'confirm_no', label: t('confirm_no'), fn: () => { hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); } },
+    { opt: 'confirm_yes', label: t('confirm_yes'), fn: resetAll }]);
 }
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape' && !document.getElementById('modal').hidden && !idleWarned) hideModal();
 });
 
-/* ---------- idle: warn after WARN_MS, reset RESET_MS later (not on the start or success screens) ---------- */
+/* ---------- idle: warn after WARN_MS, reset RESET_MS later (not on the success screen).
+   The countdown stands still while the page speaks or speech is being heard; an open mic alone does not stop it. ---------- */
+let idleTimer, idleFn = null, idleLeft = 0, idleFrom = 0, idlePaused = false;
+function runIdle() {
+  if (!idleFn || idlePaused) return;
+  idleFrom = Date.now();
+  idleTimer = setTimeout(idleFn, Math.max(0, idleLeft));
+}
+function armIdle(ms, fn) { clearTimeout(idleTimer); idleFn = fn; idleLeft = ms; if (fn) runIdle(); }
+function syncIdle() {
+  const p = (speaking && speechHolds) || hearing;
+  if (p === idlePaused) return;
+  idlePaused = p;
+  if (!p) return runIdle();
+  clearTimeout(idleTimer);
+  if (idleFn) idleLeft -= Date.now() - idleFrom;
+}
 function bump() {
   if (idleWarned) return;
-  clearTimeout(warnTimer); clearTimeout(resetTimer);
   const n = nav[nav.length - 1].n;
-  if (n === 'start' || n === 'success') return;
-  warnTimer = setTimeout(() => {
+  if (n === 'success') return armIdle(0, null);
+  // the start page has nothing to clear, but an unattended mic is still switched off
+  if (n === 'start') return armIdle(WARN_MS + RESET_MS, mic ? micOff : null);
+  armIdle(WARN_MS, () => {
     idleWarned = true;
-    showModal(t('idle_title'), t('idle_text'), [{ label: t('idle_cont'), fn: () => { idleWarned = false; clearTimeout(resetTimer); hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); bump(); } }]);
-    resetTimer = setTimeout(resetAll, RESET_MS);
-  }, WARN_MS);
+    showModal('idle', t('idle_title'), t('idle_text'), [{ opt: 'continue', label: t('idle_cont'), fn: () => { idleWarned = false; hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); bump(); } }]);
+    armIdle(RESET_MS, resetAll);
+  });
 }
 ['pointerdown', 'pointermove', 'keydown', 'input', 'wheel', 'touchstart'].forEach(ev => document.addEventListener(ev, bump, { passive: true }));
+
+/* ---------- voice (en, bm). The browser turns speech into text; Java (/api/match) decides what it means.
+   Submit, start over, done and removing pens are never done by voice: the button is only pointed at.
+   No audio or text is kept. Everything works by touch without any of this. ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const REC_LANG = { en: 'en-US', bm: 'ms-MY' };
+const TTS_LANG = { en: 'en', bm: 'ms' };
+const TAP_ONLY = ['submit', 'start_over', 'done', 'confirm_yes', 'remove_yes'];
+let mic = false, rec = null, speaking = false, hearing = false, hearTimer, speakTimer, utterance = 0;
+let modalKind = null, pending = null, setStep = null, viewNo = 0, askingView = -1;
+let speechHolds = true, rereadView = -1; // reading out after unheard speech never holds the idle countdown
+
+const micHere = () => !!SR && micLangs.includes(S.lang) && !!REC_LANG[S.lang] && nav[nav.length - 1].n !== 'chat';
+const modalOpen = () => !document.getElementById('modal').hidden;
+const root = () => document.getElementById(modalOpen() ? 'modal' : 'app');
+// the bar's Start over button counts too (success and fail screens)
+const optButton = id => root().querySelector('[data-opt="' + id + '"]') || (modalOpen() ? null : document.querySelector('#bar [data-opt="' + id + '"]'));
+
+function voiceBox() {
+  return h('div', { class: 'voice' },
+    h('button', { type: 'button', class: 'btn', id: 'mic', 'aria-pressed': mic ? 'true' : 'false', onclick: toggleMic }, t(mic ? 'v_stop' : 'v_start')),
+    h('p', { class: 'hint' }, t('v_note')),
+    h('p', { id: 'vmsg', class: 'vmsg', role: 'status' }, mic ? t('v_listening') : ''),
+    h('div', { id: 'vpick' }));
+}
+function paintMic() {
+  const b = document.getElementById('mic');
+  if (!b) return;
+  b.textContent = t(mic ? 'v_stop' : 'v_start');
+  b.setAttribute('aria-pressed', mic ? 'true' : 'false');
+}
+function voiceMsg(text, urgent) {
+  const el = document.getElementById(modalOpen() ? 'mmsg' : 'vmsg');
+  if (!el) return;
+  el.className = urgent ? 'vmsg alert' : 'vmsg';
+  el.textContent = text;
+}
+function toggleMic() {
+  if (mic) { micOff(); voiceMsg(''); }
+  else { mic = true; paintMic(); voiceMsg(t('v_listening')); listen(); }
+  bump();
+}
+function micOff() {
+  mic = false;
+  clearSuggestion();
+  pauseRec();
+  stopSpeaking();
+  paintMic();
+}
+function setHearing(on) {
+  clearTimeout(hearTimer);
+  hearing = on;
+  if (on) hearTimer = setTimeout(() => setHearing(false), 15000); // a noisy room must not hold the screen open
+  syncIdle();
+}
+function pauseRec() {
+  const r = rec;
+  rec = null;
+  if (r) try { r.abort(); } catch (_) { /* already stopped */ }
+  setHearing(false);
+}
+function listen() {
+  if (!mic || speaking || rec || !micHere()) return;
+  const r = new SR();
+  r.lang = REC_LANG[S.lang];
+  r.continuous = false;
+  r.interimResults = false;
+  r.maxAlternatives = 1;
+  r.onspeechstart = () => { if (rec === r) setHearing(true); };
+  r.onspeechend = () => { if (rec === r) setHearing(false); };
+  r.onresult = ev => {
+    if (rec !== r) return;
+    const last = ev.results[ev.results.length - 1];
+    if (last.isFinal !== false) heard(last[0].transcript);
+  };
+  r.onerror = ev => {
+    if (rec !== r || ev.error === 'no-speech' || ev.error === 'aborted') return;
+    micOff();
+    voiceMsg(t(ev.error === 'network' ? 'v_offline' : 'v_blocked'));
+  };
+  r.onend = () => {
+    if (rec !== r) return;
+    rec = null;
+    setHearing(false);
+    setTimeout(listen, 300);
+  };
+  rec = r;
+  try { r.start(); } catch (_) { micOff(); voiceMsg(t('v_blocked')); }
+}
+
+/* Reading aloud. Without a voice for the language the text on screen is all there is. The mic waits meanwhile. */
+function speak(text, holds = true) {
+  const tts = window.speechSynthesis, p = TTS_LANG[S.lang];
+  if (!tts || !p) return;
+  const fits = tts.getVoices().filter(v => v.lang.toLowerCase().split(/[-_]/)[0] === p);
+  const voice = fits.find(v => v.localService) || fits[0];
+  if (!voice) return;
+  stopSpeaking();
+  const mine = ++utterance;
+  speaking = true;
+  speechHolds = holds;
+  pauseRec();
+  syncIdle();
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = voice; u.lang = voice.lang;
+  const over = () => { if (mine === utterance) { stopSpeaking(); listen(); } };
+  u.onend = over; u.onerror = over;
+  speakTimer = setTimeout(over, 4000 + text.length * 150); // some browsers never report the end
+  tts.speak(u);
+}
+function stopSpeaking() {
+  if (!speaking) return;
+  utterance++;
+  speaking = false;
+  clearTimeout(speakTimer);
+  window.speechSynthesis.cancel();
+  syncIdle();
+  setTimeout(listen, 300);
+}
+/* The screen's question, rows and options, as shown. */
+function screenText() {
+  const r = root(), parts = [];
+  for (const el of r.querySelectorAll('h1, h2, .visit, .kicker, #md, .rows dt, .rows dd, .note, [data-opt]')) {
+    if (!el.disabled) parts.push(el.textContent.replace(/[.\s]+$/, ''));
+  }
+  if (!modalOpen() && setStep) parts.push(r.querySelector('.num').textContent, t('v_say_number'));
+  return parts.join('. ');
+}
+
+function screenId() {
+  if (modalKind) return modalKind;
+  const e = nav[nav.length - 1];
+  if (e.n === 'reason') return S.draft.condition === 'EMPTY' ? 'reason_empty' : 'reason';
+  if (e.n === 'loose') return S.needleOnly ? 'loose_only' : 'loose';
+  return e.n;
+}
+async function heard(transcript) {
+  const mine = sid, at = viewNo;
+  if (S.sending || askingView === at || !String(transcript).trim()) return;
+  askingView = at;
+  const ctl = new AbortController();
+  const timeout = setTimeout(() => ctl.abort(), 20000);
+  let j = null;
+  try {
+    const r = await fetch('/api/match', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ language: S.lang, screen: screenId(), transcript: String(transcript).slice(0, 1000), confirming: !!pending }), signal: ctl.signal });
+    j = await r.json();
+  } catch (_) { j = null; }
+  clearTimeout(timeout);
+  if (askingView === at) askingView = -1;
+  if (mine !== sid || at !== viewNo || !mic || S.sending) return; // screen changed, voice off or submitting meanwhile
+  act(j && j.ok === true ? j : { kind: 'none' });
+}
+function clearSuggestion() {
+  pending = null;
+  for (const el of document.querySelectorAll('.suggest')) el.classList.remove('suggest');
+  const box = document.getElementById('vpick');
+  if (box) box.replaceChildren();
+}
+const optLabel = id => /^n\d+$/.test(id) ? id.slice(1) : (optButton(id) || {}).textContent;
+function act(j) {
+  const had = pending;
+  if (j.kind === 'urgent') { clearSuggestion(); bump(); voiceMsg(j.text, true); window.scrollTo(0, 0); return speak(j.text); }
+  if (j.kind === 'one_step') { voiceMsg(t('v_one')); return speak(t('v_one')); }
+  if (j.kind === 'confirm' && had) { clearSuggestion(); bump(); return apply(had); }
+  if (j.kind === 'dismiss') { clearSuggestion(); bump(); voiceMsg(''); return speak(screenText()); }
+  if (j.kind === 'tap') { clearSuggestion(); bump(); return pointAt(j.id); }
+  if (j.kind === 'match') { clearSuggestion(); bump(); voiceMsg(t('v_listening')); return apply(j.id); }
+  if (j.kind === 'suggest') return suggest(j.id);
+  notUnderstood();
+}
+/* Changes nothing. Read out once per screen only: background noise must not make the page talk on and on. */
+function notUnderstood() {
+  voiceMsg(t('v_none'));
+  if (rereadView === viewNo) return;
+  rereadView = viewNo;
+  speak(t('v_none') + ' ' + screenText(), false);
+}
+function apply(id) {
+  if (TAP_ONLY.includes(id)) return pointAt(id);
+  if (id === 'repeat') { voiceMsg(''); return speak(screenText()); }
+  if (id === 'back') return back();
+  const num = /^n(\d+)$/.exec(id);
+  if (num) {
+    if (!setStep) return notUnderstood();
+    setStep(+num[1]);
+    return voiceMsg(t('v_set', { n: num[1] }));
+  }
+  const b = optButton(id);
+  if (b && !b.disabled) b.click();
+  else notUnderstood();
+}
+/* A tap-only action: ask for the tap. "Start over" opens its question first; nothing is ever pressed here. */
+function pointAt(id) {
+  if (id === 'start_over' && !modalKind && !['success', 'fail'].includes(nav[nav.length - 1].n)) askHome();
+  const b = optButton(id === 'start_over' && modalKind === 'confirm' ? 'confirm_yes' : id);
+  if (!b) return;
+  const text = t('v_tap', { x: b.textContent });
+  b.classList.add('suggest'); // highlight only: keyboard focus stays put, so Enter cannot confirm by accident
+  b.scrollIntoView({ block: 'center' });
+  voiceMsg(text);
+  speak(text);
+}
+/* The AI's guess: shown and highlighted, applied only after a tap or "yes". */
+function suggest(id) {
+  clearSuggestion();
+  const label = optLabel(id), box = document.getElementById('vpick');
+  if (TAP_ONLY.includes(id) || !label || !box) { voiceMsg(t('v_none')); return; }
+  pending = id;
+  const b = optButton(id);
+  if (b) b.classList.add('suggest');
+  box.replaceChildren(h('button', { type: 'button', class: 'btn primary suggest', onclick: () => { clearSuggestion(); voiceMsg(''); apply(id); } }, label));
+  const text = t('v_mean', { x: label });
+  voiceMsg(text);
+  window.scrollTo(0, 0);
+  speak(text);
+}
+window.addEventListener('pagehide', micOff);
+if (window.speechSynthesis) window.speechSynthesis.getVoices(); // some browsers load the list only when first asked
 
 /* ---------- submit ---------- */
 const say = msg => { document.getElementById('live').textContent = msg; };
 const pick = f => Math.max(0, S.groups.findIndex(f));
 
 /* While a submit is in flight nothing else on the page may navigate. */
-function setBusy(on) { for (const id of ['app', 'bar']) document.getElementById(id).inert = on; }
+function setBusy(on) { if (on) clearSuggestion(); for (const id of ['app', 'bar']) document.getElementById(id).inert = on; }
 async function submitVisit() {
   if (S.sending) return;
   const mine = sid;
@@ -539,6 +802,7 @@ fetch('/api/state').then(r => r.json()).then(j => {
     if (l.length) allowed = l;
     if (!allowed.includes(S.lang)) S.lang = allowed[0];
     if (Array.isArray(j.chatLanguages)) chatLangs = j.chatLanguages;
+    if (Array.isArray(j.micLanguages)) micLangs = j.micLanguages;
     if (nav.length === 1 && nav[0].n === 'start') show();
   }
 }).catch(() => {});

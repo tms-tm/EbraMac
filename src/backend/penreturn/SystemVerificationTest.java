@@ -400,8 +400,8 @@ public class SystemVerificationTest {
             check(httpCall(c, port, "POST", "/api/visits", good, "application/json", "http://localhost:" + port).startsWith("200"), "our own Origin is allowed");
 
             String state = httpCall(c, port, "GET", "/api/state", null, null, null);
-            check(state.startsWith("200") && state.contains("\"languages\":[\"en\"]") && state.contains("\"pendingCount\":4") && state.contains("\"micLanguages\":[]"),
-                    "state shows the checked language, 4 pending and no voice without a key: " + state);
+            check(state.startsWith("200") && state.contains("\"languages\":[\"en\"]") && state.contains("\"pendingCount\":4") && state.contains("\"micLanguages\":[\"en\"]"),
+                    "state shows the checked language, 4 pending and voice for it without a key: " + state);
             String placard = httpCall(c, port, "GET", "/api/placard?lang=en", null, null, null);
             check(placard.startsWith("200") && placard.contains("Return pens to the pharmacist") && placard.contains("\u4e2d\u6587"), "placard text arrives with its Chinese characters: " + placard);
             check(httpCall(c, port, "GET", "/api/placard?lang=zh", null, null, null).startsWith("400"), "an unchecked language has no placard");
@@ -2866,6 +2866,261 @@ public class SystemVerificationTest {
             if (srv35 != null) srv35.stop();
             if (ai35 != null) ai35.stop(0);
             rmTree(dir35);
+        }
+
+        // ---------------------------------------------------------------------
+        System.out.println("\n[TEST SCENARIO 36] Patient voice: Java matching per screen, AI fallback, tap-only actions, log...");
+        File dir36 = null;
+        PatientServer srv36 = null;
+        com.sun.net.httpserver.HttpServer ai36 = null;
+        try {
+            final java.util.concurrent.atomic.AtomicReference<String> answer = new java.util.concurrent.atomic.AtomicReference<>("");
+            final java.util.concurrent.atomic.AtomicReference<String> sent = new java.util.concurrent.atomic.AtomicReference<>("");
+            final java.util.concurrent.atomic.AtomicInteger status = new java.util.concurrent.atomic.AtomicInteger(200);
+            final java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+            ai36 = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+            ai36.createContext("/", ex -> {
+                sent.set(new String(ex.getRequestBody().readAllBytes(), "UTF-8"));
+                calls.incrementAndGet();
+                byte[] out = answer.get().getBytes("UTF-8");
+                ex.sendResponseHeaders(status.get(), out.length);
+                ex.getResponseBody().write(out);
+                ex.close();
+            });
+            ai36.start();
+            dir36 = java.nio.file.Files.createTempDirectory("penreturn-voice").toFile();
+            final String key = "sk-fake-key-36";
+            String url = "API_URL=http://127.0.0.1:" + ai36.getAddress().getPort() + "/ai";
+            writeLines(new File(dir36, "config.txt"), "API_KEY=" + key, url, "BRANCH_ID=B101", "CHECKED_LANGUAGES=en,bm,zh,ta");
+            FileManager fm = new FileManager(dir36.getAbsolutePath());
+            PenReturnApp app = new PenReturnApp(fm);
+            SpeechMatcher m = new SpeechMatcher(app);
+            final java.util.concurrent.atomic.AtomicLong time = new java.util.concurrent.atomic.AtomicLong();
+            m.clock = () -> time.addAndGet(SpeechMatcher.SCREEN_WINDOW_MS); // never throttled until the throttle checks
+            String[] all = {"en", "bm", "zh", "ta"};
+            int y = java.time.LocalDate.now().getYear();
+
+            // {language, screen, said, kind, id}
+            String[][] table = {
+                {"en", "start", "Return pens.", "match", "start"}, {"en", "start", "ask a question", "match", "ask"},
+                {"en", "start", "Bahasa Melayu", "match", "lang_bm"}, {"bm", "start", "bahasa inggeris", "match", "lang_en"},
+                {"bm", "start", "pulangkan pen", "match", "start"}, {"bm", "start", "tanya soalan", "match", "ask"},
+                {"en", "mode", "I only have needles", "match", "needles"}, {"bm", "mode", "pen dengan atau tanpa jarum", "match", "pens"},
+                {"bm", "mode", "saya hanya ada jarum", "match", "needles"},
+                {"en", "needle", "Yes please", "match", "YES"}, {"en", "needle", "I'm not sure", "match", "UNSURE"},
+                {"en", "needle", "no", "match", "NO"}, {"bm", "needle", "ya", "match", "YES"}, {"bm", "needle", "tidak pasti", "match", "UNSURE"},
+                {"bm", "needle", "tidak", "match", "NO"}, {"bm", "needle", "tiada jarum", "match", "NO"},
+                {"bm", "needle", "tak ada jarum", "match", "NO"}, {"en", "needle", "no needles", "match", "NO"},
+                {"en", "count", "three", "match", "n3"}, {"en", "count", "3", "match", "n3"}, {"en", "count", "twenty", "match", "n20"},
+                {"en", "count", "number twelve pens", "match", "n12"}, {"bm", "count", "dua belas", "match", "n12"},
+                {"bm", "count", "lima batang", "match", "n5"}, {"bm", "count", "dua puluh", "match", "n20"}, {"en", "count", "next", "match", "next"},
+                {"bm", "count", "seterusnya", "match", "next"},
+                {"en", "loose", "none", "match", "n0"}, {"en", "loose", "forty-two", "match", "n42"}, {"en", "loose", "a hundred", "match", "n100"},
+                {"bm", "loose", "kosong", "match", "n0"}, {"bm", "loose", "sembilan puluh sembilan", "match", "n99"},
+                {"bm", "loose", "seratus", "match", "n100"}, {"en", "loose_only", "seven needles", "match", "n7"},
+                {"bm", "loose_only", "sebelas jarum", "match", "n11"},
+                {"en", "state", "partly used", "match", "PARTIAL"}, {"en", "state", "unopened", "match", "UNOPENED"},
+                {"bm", "state", "kosong", "match", "EMPTY"}, {"bm", "state", "belum dibuka", "match", "UNOPENED"},
+                {"bm", "state", "separa digunakan", "match", "PARTIAL"},
+                {"en", "year", "" + y, "match", "y" + y}, {"en", "year", "twenty twenty seven", "match", "y2027"},
+                {"bm", "year", "dua ribu dua puluh tujuh", "match", "y2027"}, {"en", "year", "I can't read it", "match", "cant_read"},
+                {"bm", "year", "tidak dapat baca", "match", "cant_read"},
+                {"en", "month", "March", "match", "m3"}, {"bm", "month", "Mac", "match", "m3"}, {"bm", "month", "bulan dua belas", "match", "m12"},
+                {"en", "reason", "side effects", "match", "SIDE_EFFECTS"}, {"en", "reason", "expired", "match", "EXPIRED"},
+                {"bm", "reason", "dos saya berubah", "match", "DOSE_CHANGE"}, {"bm", "reason", "sebab lain", "match", "OTHER"},
+                {"bm", "reason_empty", "tidak perlu lagi", "match", "NO_LONGER_NEEDED"},
+                {"en", "more", "no, that's all", "match", "more_no"}, {"en", "more", "yes", "match", "more_yes"},
+                {"bm", "more", "tidak, itu sahaja", "match", "more_no"}, {"bm", "more", "tambah pen lain", "match", "more_yes"},
+                {"en", "needle", "go back", "match", "back"}, {"bm", "needle", "ulang", "match", "repeat"},
+                {"en", "needle", "yes yes", "match", "YES"},
+                // tap only
+                {"en", "summary", "submit", "tap", "submit"}, {"bm", "summary", "hantar", "tap", "submit"},
+                {"en", "needle", "start over", "tap", "start_over"}, {"bm", "reason", "mula semula", "tap", "start_over"},
+                {"en", "success", "done", "tap", "done"}, {"en", "confirm", "yes", "tap", "confirm_yes"},
+                {"en", "confirm", "no", "match", "confirm_no"}, {"bm", "remove", "ya", "tap", "remove_yes"},
+                {"en", "remove", "no", "match", "remove_no"}, {"bm", "idle", "teruskan", "match", "continue"},
+                // two commands
+                {"en", "needle", "yes go back", "one_step", ""}, {"en", "needle", "yes and go back", "one_step", ""},
+                {"bm", "count", "lima dan seterusnya", "one_step", ""}, {"en", "count", "one two", "one_step", ""},
+                {"en", "summary", "back and submit", "one_step", ""}, {"bm", "needle", "ya lepas itu kembali", "one_step", ""}};
+            for (int i = 0; i < table.length; i++) {
+                SpeechMatcher.Result r = m.answer(table[i][0], table[i][1], table[i][2], false, all);
+                check(r.kind.equals(table[i][3]) && r.id.equals(table[i][4]), table[i][1] + " '" + table[i][2] + "' -> " + r.kind + " " + r.id);
+            }
+            check(calls.get() == 0, "Java matches never call the AI: " + calls.get());
+            // every phrase of every screen finds exactly its own row (so no two options share one)
+            String[] screens = {"start", "mode", "needle", "count", "state", "year", "month", "reason", "reason_empty", "more",
+                    "loose", "loose_only", "summary", "success", "fail", "confirm", "remove", "idle"};
+            for (String s : screens) {
+                String[][] rows = SpeechMatcher.screenRows(s, java.time.LocalDate.now(), all);
+                for (String[] row : rows) {
+                    for (int l = 0; l < 2; l++) {
+                        for (String phrase : row[1 + l].split("\\|")) {
+                            String got = SpeechMatcher.match(rows, l, phrase);
+                            check(row[0].equals(got), s + " " + l + " '" + phrase + "' of " + row[0] + " -> " + got);
+                        }
+                    }
+                }
+            }
+            // not on this screen, or not heard exactly: never guessed
+            check(SpeechMatcher.match(SpeechMatcher.screenRows("reason_empty", java.time.LocalDate.now(), all), 0, "expired") == null, "no EXPIRED for empty pens");
+            check(!String.valueOf(SpeechMatcher.match(SpeechMatcher.screenRows("count", java.time.LocalDate.now(), all), 0, "twenty one")).startsWith("n"), "21 pens is not offered");
+            check(SpeechMatcher.match(SpeechMatcher.screenRows("loose_only", java.time.LocalDate.now(), all), 0, "zero") == null, "needle-only starts at 1");
+            check(SpeechMatcher.match(SpeechMatcher.screenRows("needle", java.time.LocalDate.now(), all), 0, "not yes") == null, "no partial match");
+            check(SpeechMatcher.match(SpeechMatcher.screenRows("start", java.time.LocalDate.now(), new String[]{"en"}), 0, "tamil") == null, "unchecked language is no option");
+            check(SpeechMatcher.match(SpeechMatcher.screenRows("mode", java.time.LocalDate.now(), all), 1, "tiada jarum") == null
+                    && SpeechMatcher.match(SpeechMatcher.screenRows("mode", java.time.LocalDate.now(), all), 1, "tak ada jarum") == null
+                    && SpeechMatcher.match(SpeechMatcher.screenRows("mode", java.time.LocalDate.now(), all), 0, "no needles") == null, "no needle is not needles only");
+            // long utterances: still matched whole or not at all, and quickly
+            String[][] loose = SpeechMatcher.screenRows("loose", java.time.LocalDate.now(), all);
+            long began = System.nanoTime();
+            for (int i = 0; i < 20; i++) {
+                check(SpeechMatcher.match(loose, 0, "banana ".repeat(28)) == null && "n1".equals(SpeechMatcher.match(loose, 0, "one ".repeat(49)))
+                        && SpeechMatcher.ONE_STEP.equals(SpeechMatcher.match(loose, 0, "one ".repeat(40) + "next"))
+                        && SpeechMatcher.match(loose, 0, "one ".repeat(60)) == null, "long utterance");
+            }
+            check(System.nanoTime() - began < 5_000_000_000L, "long utterances are cheap: " + (System.nanoTime() - began) / 1_000_000 + " ms");
+            // "did you mean" answers
+            check(m.answer("en", "needle", "yes", true, all).kind.equals("confirm") && m.answer("bm", "needle", "betul", true, all).kind.equals("confirm")
+                    && m.answer("bm", "needle", "tidak", true, all).kind.equals("dismiss") && m.answer("en", "needle", "not sure", true, all).id.equals("UNSURE"), "suggestion answers");
+
+            // AI fallback: a listed id is only suggested; long numbers masked
+            answer.set(aiReply(" UNSURE \n"));
+            SpeechMatcher.Result r = m.answer("en", "needle", "ZEBRA I really could not tell, ring 800101 - 14 - 5678 or 012 345 6789", false, all);
+            check(r.kind.equals("suggest") && r.id.equals("UNSURE") && calls.get() == 1, "AI pick is a suggestion: " + r.kind + " " + r.id);
+            String q = sent.get();
+            check(q.contains("UNSURE = not sure") && q.contains("YES = yes") && q.contains("ZEBRA") && q.contains("NUM_MASKED") && !q.contains("800101")
+                    && !q.contains("5678") && !q.contains("6789") && !q.contains("start_over") && !q.contains("back ="), "prompt: " + q);
+            m.answer("en", "needle", "x".repeat(190) + " 123456789012 TAILWORD", false, all);
+            check(!sent.get().contains("TAILWORD") && !sent.get().contains("123456789"), "cut at 200 after masking: " + sent.get());
+            answer.set(aiReply("n2"));
+            r = m.answer("bm", "count", "rasanya sepasang", false, all);
+            check(r.kind.equals("suggest") && r.id.equals("n2") && sent.get().contains("Bahasa Melayu"), "bm suggestion: " + r.kind);
+            int good = 3;
+            // prose, unknown ids and anything tap-only are refused
+            String[][] bad = {{"needle", "I think the answer is YES."}, {"needle", "yes"}, {"needle", "YES, NO"}, {"needle", "MAYBE"}, {"needle", ""},
+                    {"needle", "start_over"}, {"needle", "back"}, {"reason_empty", "EXPIRED"}, {"count", "n21"}, {"mode", "submit"}};
+            for (int i = 0; i < bad.length; i++) {
+                answer.set(aiReply(bad[i][1]));
+                r = m.answer("en", bad[i][0], "hmm the thing over there ZEBRA", false, all);
+                check(r.kind.equals("none") && r.id.isEmpty(), "must be refused: " + bad[i][1] + " -> " + r.kind + " " + r.id);
+            }
+            int before = calls.get();
+            String[] noAi = {"summary", "success", "fail", "confirm", "remove", "idle"};
+            for (int i = 0; i < noAi.length; i++) check(m.answer("en", noAi[i], "please just send the whole lot ZEBRA", false, all).kind.equals("none"), "no AI on " + noAi[i]);
+            check(calls.get() == before, "screens with nothing for the AI to pick never call it");
+            answer.set(aiReply("NONE"));
+            check(m.answer("en", "needle", "ZEBRA banana", false, all).kind.equals("none"), "NONE");
+            // urgent: fixed text, no AI
+            before = calls.get();
+            r = m.answer("en", "needle", "I pricked my finger with a needle", false, all);
+            check(r.kind.equals("urgent") && r.text.equals("Tell the pharmacist or pharmacy staff now."), "urgent: " + r.kind);
+            r = m.answer("bm", "summary", "saya rasa nak pengsan", true, all);
+            check(r.kind.equals("urgent") && r.text.startsWith("Beritahu ahli farmasi") && calls.get() == before, "urgent bm: " + r.kind);
+            // HTTP error
+            status.set(500);
+            answer.set("{\"error\":\"bad key " + key + "\"}");
+            check(m.answer("en", "needle", "ZEBRA banana", false, all).kind.equals("none"), "HTTP error");
+            status.set(200);
+
+            // the log: AGENT, language and screen, never what was said, the key or an error body; KPIs
+            int[] n = new int[1];
+            FileManager.AiLogEntry[] log = fm.loadAiLogs(n);
+            int shown = 0, failures = 0;
+            for (int i = 0; i < n[0]; i++) {
+                check(log[i].slipId.equals("AGENT") && log[i].summary.matches("lang=(en|bm), screen=[a-z_]+"), "log line: " + log[i].summary);
+                if (log[i].reply.startsWith("FAILED:") || log[i].reply.startsWith("REJECTED:")) failures++;
+                else if (!log[i].reply.startsWith("FIXED:")) shown++;
+            }
+            // the cut-off call above was answered " UNSURE " too
+            check(shown == good && failures == bad.length + 1, "shown " + shown + ", failures " + failures);
+            String raw = new String(bytes(dir36, "ai_log.txt"), "UTF-8");
+            check(!raw.contains("ZEBRA") && !raw.contains("banana") && !raw.contains("pricked") && !raw.contains("pengsan")
+                    && !raw.contains(key) && !raw.contains("bad key") && !raw.contains("I think the answer"), "log holds no speech, key or body: " + raw);
+            PenReturnApp.Kpis k = app.kpis(new Administrator("A101", "T", "1234"), java.time.LocalDate.now());
+            check(k.aiReplies == good && k.aiFailures == bad.length + 1, "KPIs: " + k.aiReplies + " / " + k.aiFailures);
+
+            // throttle: a gap between calls and a few per screen per minute; a refused one is silent
+            answer.set(aiReply("UNSURE"));
+            SpeechMatcher slow = new SpeechMatcher(app);
+            time.set(0);
+            slow.clock = time::get;
+            before = calls.get();
+            fm.loadAiLogs(n);
+            int lines = n[0];
+            check(slow.answer("en", "needle", "ZEBRA one", false, all).kind.equals("suggest"), "first call");
+            time.set(SpeechMatcher.AI_GAP_MS - 1);
+            check(slow.answer("en", "needle", "ZEBRA two", false, all).kind.equals("none")
+                    && slow.answer("en", "state", "ZEBRA two", false, all).kind.equals("none") && calls.get() == before + 1, "too soon, on any screen");
+            for (int i = 1; i <= SpeechMatcher.MAX_SCREEN_CALLS; i++) {
+                time.set(i * SpeechMatcher.AI_GAP_MS);
+                slow.answer("en", "needle", "ZEBRA more", false, all);
+            }
+            check(calls.get() == before + SpeechMatcher.MAX_SCREEN_CALLS, "screen cap: " + (calls.get() - before));
+            fm.loadAiLogs(n);
+            check(n[0] == lines + SpeechMatcher.MAX_SCREEN_CALLS, "throttled calls log nothing");
+            check(slow.answer("en", "needle", "yes", false, all).kind.equals("match"), "Java matching is never throttled");
+            time.addAndGet(SpeechMatcher.AI_GAP_MS);
+            slow.answer("en", "state", "ZEBRA other", false, all);
+            check(calls.get() == before + SpeechMatcher.MAX_SCREEN_CALLS + 1, "another screen has its own share");
+            time.set(SpeechMatcher.SCREEN_WINDOW_MS);
+            time.addAndGet(SpeechMatcher.AI_GAP_MS * 10);
+            slow.answer("en", "needle", "ZEBRA later", false, all);
+            check(calls.get() == before + SpeechMatcher.MAX_SCREEN_CALLS + 2, "the share returns after a minute");
+
+            // over HTTP
+            srv36 = new PatientServer(app, 0);
+            srv36.start();
+            final int port = srv36.getPort();
+            java.net.http.HttpClient c = java.net.http.HttpClient.newHttpClient();
+            String body = "{\"language\":\"en\",\"screen\":\"needle\",\"transcript\":\"yes\",\"options\":[\"HACK\"]}";
+            String got = httpCall(c, port, "POST", "/api/match", body, "application/json", null);
+            check(got.startsWith("200") && got.contains("\"kind\":\"match\",\"id\":\"YES\""), "match over HTTP: " + got);
+            answer.set(aiReply("HACK"));
+            got = httpCall(c, port, "POST", "/api/match", body.replace("\"yes\"", "\"hack\""), "application/json", null);
+            check(got.contains("\"kind\":\"none\"") && !sent.get().contains("HACK ="), "the client cannot add options: " + got);
+            before = calls.get();
+            check(httpCall(c, port, "POST", "/api/match", body.replace("\"needle\"", "\"chat\""), "application/json", null).startsWith("400"), "unknown screen");
+            check(httpCall(c, port, "POST", "/api/match", body.replace("\"en\"", "\"zh\""), "application/json", null).startsWith("400"), "zh refused");
+            check(httpCall(c, port, "POST", "/api/match", body.replace("\"en\"", "\"ta\""), "application/json", null).startsWith("400"), "ta refused");
+            check(httpCall(c, port, "POST", "/api/match", body.replace("\"yes\"", "\"  \""), "application/json", null).startsWith("400"), "blank refused");
+            check(httpCall(c, port, "POST", "/api/match", body, "text/plain", null).startsWith("415"), "not JSON");
+            check(httpCall(c, port, "POST", "/api/match", body, "application/json", "http://evil.example").startsWith("403"), "other Origin");
+            check(httpCall(c, port, "GET", "/api/match", null, null, null).startsWith("405"), "GET");
+            check(httpCall(c, port, "POST", "/api/match", "{\"pad\":\"" + "x".repeat(9000) + "\"}", "application/json", null).startsWith("413"), "8 KB cap");
+            check(calls.get() == before, "refused requests never call the AI");
+            String state = httpCall(c, port, "GET", "/api/state", null, null, null);
+            check(state.contains("\"micLanguages\":[\"en\",\"bm\"]"), "mic languages: " + state);
+
+            // an unchecked language is refused; no key: Java still matches, the fallback just finds nothing
+            writeLines(new File(dir36, "config.txt"), url, "BRANCH_ID=B101");
+            FileManager noKey = new FileManager(dir36.getAbsolutePath());
+            PatientServer plain = new PatientServer(new PenReturnApp(noKey), 0);
+            plain.start();
+            try {
+                check(httpCall(c, plain.getPort(), "POST", "/api/match", body.replace("\"en\"", "\"bm\""), "application/json", null).startsWith("400"), "unchecked bm refused");
+            } finally {
+                plain.stop();
+            }
+            SpeechMatcher offline = new SpeechMatcher(new PenReturnApp(noKey));
+            before = calls.get();
+            noKey.loadAiLogs(n);
+            lines = n[0];
+            check(offline.answer("en", "needle", "yes", false, all).kind.equals("match")
+                    && offline.answer("en", "needle", "ZEBRA banana", false, all).kind.equals("none") && calls.get() == before, "no key");
+            log = noKey.loadAiLogs(n);
+            check(n[0] == lines, "no key: nothing logged for unmatched speech");
+
+            System.out.println("  --> [PASS] Voice: tables, two commands, AI suggestion only, refusals, urgent, masking, log and limits.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 36 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            if (srv36 != null) srv36.stop();
+            if (ai36 != null) ai36.stop(0);
+            rmTree(dir36);
         }
 
         System.out.println("\n================================================================================");

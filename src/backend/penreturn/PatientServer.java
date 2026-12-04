@@ -25,6 +25,7 @@ import java.time.format.DateTimeFormatter;
  *   POST /api/visits     -> a patient's pending visit (JSON), answers {"ok":true,"visitNo":"V-014"}
  *   GET  /api/placard    -> the patient placard text for one language
  *   POST /api/chat       -> one patient question {"language","question"} (en, bm), answered by Chatbot
+ *   POST /api/match      -> what a patient said {"language","screen","transcript","confirming"} (en, bm), see SpeechMatcher
  *
  * The staff routes under /api/staff/ are in StaffApi (reference: docs/STAFF_API.md).
  * Only serve() and main() print; the server itself does not.
@@ -40,11 +41,13 @@ public class PatientServer {
     private final int port;
     private HttpServer server;
     private final Chatbot chatbot;
+    private final SpeechMatcher matcher;
 
     /** The app is shared with the caller (the staff window), so both see the same state. */
     public PatientServer(PenReturnApp app, int port) {
         this.app = app;
         this.chatbot = new Chatbot(app);
+        this.matcher = new SpeechMatcher(app);
         this.fileManager = app.getFileManager();
         this.port = port;
         File w = new File("src" + File.separator + "frontend" + File.separator + "patient");
@@ -61,6 +64,7 @@ public class PatientServer {
         server.createContext("/api/visits", this::handleVisits);
         server.createContext("/api/placard", this::handlePlacard);
         server.createContext("/api/chat", this::handleChat);
+        server.createContext("/api/match", this::handleMatch);
         server.createContext("/api/staff/", new StaffApi(app, this)::handle);
         server.createContext("/", this::handleStatic);
         server.start();
@@ -103,12 +107,6 @@ public class PatientServer {
     private static boolean contains(String[] list, int count, String value) {
         for (int i = 0; i < count; i++) if (list[i].equals(value)) return true;
         return false;
-    }
-
-    /** True when config.txt has a real API key (not empty, not the example text). */
-    private boolean apiKeyConfigured() {
-        String k = fileManager.getConfig("API_KEY", "").trim();
-        return !(k.isEmpty() || k.toUpperCase().startsWith("YOUR_") || k.equalsIgnoreCase("dummy"));
     }
 
     private static String jsonList(String[] items) {
@@ -156,19 +154,14 @@ public class PatientServer {
             int[] n = new int[1];
             fileManager.loadPending(n, LocalDate.now().toString());
             String[] checked = checkedLanguages();
-            // voice is offered for English and Bahasa Melayu only, and only when an API key is set
-            String[] mic = new String[2];
-            int m = 0;
-            if (apiKeyConfigured()) {
-                for (int i = 0; i < checked.length; i++) if (checked[i].equals("en") || checked[i].equals("bm")) mic[m++] = checked[i];
-            }
-            // the chatbot is offered without a key too: it then shows the instruction sheet
-            String[] chat = new String[2];
+            // voice and chatbot are English and Bahasa Melayu only; both are offered without a key too
+            // (Java matches speech itself, and the chatbot then shows the instruction sheet)
+            String[] both = new String[2];
             int c = 0;
-            for (int i = 0; i < checked.length; i++) if (checked[i].equals("en") || checked[i].equals("bm")) chat[c++] = checked[i];
+            for (int i = 0; i < checked.length; i++) if (checked[i].equals("en") || checked[i].equals("bm")) both[c++] = checked[i];
+            String spoken = jsonList(java.util.Arrays.copyOf(both, c));
             sendJson(ex, 200, "{\"ok\":true,\"languages\":" + jsonList(checked) + ",\"pendingCount\":" + n[0]
-                    + ",\"micLanguages\":" + jsonList(java.util.Arrays.copyOf(mic, m))
-                    + ",\"chatLanguages\":" + jsonList(java.util.Arrays.copyOf(chat, c)) + "}");
+                    + ",\"micLanguages\":" + spoken + ",\"chatLanguages\":" + spoken + "}");
         } catch (RuntimeException e) {
             sendJson(ex, 500, errorJson("server", "Please see the pharmacist."));
         }
@@ -221,6 +214,24 @@ public class PatientServer {
             Chatbot.Answer a = chatbot.answer(lang, root.str("question", ""));
             sendJson(ex, 200, "{\"ok\":true,\"kind\":\"" + a.kind + "\",\"text\":\"" + AIHelper.escapeJson(a.text)
                     + "\",\"placard\":\"" + AIHelper.escapeJson(a.placard) + "\"}");
+        } catch (ValidationException e) {
+            sendJson(ex, statusFor(e.getCode()), errorJson(e.getCode(), e.getMessage()));
+        } catch (RuntimeException e) {
+            sendJson(ex, 500, errorJson("server", "Please see the pharmacist."));
+        }
+    }
+
+    /** POST /api/match: one thing the patient said on one screen. What was said is never logged or echoed. */
+    private void handleMatch(HttpExchange ex) throws IOException {
+        try {
+            Json root = postedObject(ex);
+            if (root == null) return;
+            String lang = root.str("language", "");
+            String[] checked = checkedLanguages();
+            if (!contains(checked, checked.length, lang)) throw new ValidationException("Language not available.");
+            SpeechMatcher.Result r = matcher.answer(lang, root.str("screen", ""), root.str("transcript", ""),
+                    root.bool("confirming", false), checked);
+            sendJson(ex, 200, "{\"ok\":true,\"kind\":\"" + r.kind + "\",\"id\":\"" + r.id + "\",\"text\":\"" + AIHelper.escapeJson(r.text) + "\"}");
         } catch (ValidationException e) {
             sendJson(ex, statusFor(e.getCode()), errorJson(e.getCode(), e.getMessage()));
         } catch (RuntimeException e) {
