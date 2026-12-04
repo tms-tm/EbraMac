@@ -1,3 +1,108 @@
-# EbraMac
+# PenReturn (EbraMac)
 
-Injectable pen device return and clinical disposal system (Java, console).
+PenReturn records returns of injectable pens (such as insulin pens) and needles at one pharmacy computer. A patient enters what they are returning without giving a name or any identifier, a pharmacist checks the items and completes the return, a manager handles containers, pickups and reports, and an administrator manages staff accounts.
+
+Built for the UM WIX1002 Fundamentals of Programming hackathon (healthcare track). Plain Java and the JDK's own libraries; the web pages are plain HTML, CSS and JavaScript with no build step.
+
+## Quick start
+
+```powershell
+copy config.example.txt config.txt
+.\build.bat
+.\run.bat
+```
+
+Patient screens: `http://localhost:8080/`. Staff screens: `http://localhost:8080/staff/`. Accounts, other ways to start and troubleshooting are in [docs/SETUP.md](docs/SETUP.md).
+
+## What each user can do
+
+| User | Web | Console | Swing window |
+|---|---|---|---|
+| Patient (no login) | Guided return of up to 5 pen groups and loose needles, gets a visit number such as `V-014`; typed questions to the chatbot; voice input (English, Bahasa Melayu) | none | none |
+| Pharmacist | Pending visits and walk-ins, safety ticks, counselling, complete or cancel, search, void, containers and sealing | same | same, plus the patient instruction sheet |
+| Manager | Containers, pickups and manifests, search, monthly report, export, consolidation, AI summary | same | same without the AI summary |
+| Administrator | Key figures, staff accounts, AI log, file integrity, configuration | same | same screens |
+
+Staff screens are in English. Patient screens have English, Bahasa Melayu, Chinese and Tamil; only the languages listed in `CHECKED_LANGUAGES` are offered (default `en`).
+
+## Rules the program applies
+
+- One record per group of pens that share needle answer, condition, expiry and reason.
+- A pen is valid through the last day of its expiry month. Reason `EXPIRED` needs an expired date when the pharmacist completes the visit.
+- Wastage category: empty pens are `UNAVOIDABLE`; partly used or unopened pens are `PREVENTABLE` (unexpired), `EXPIRED_UNUSED` (expired) or `PREVENTABLE (REVIEW)` (expiry unknown).
+- A pen with the needle attached is never refused: it goes whole into the sharps container and an incident is recorded.
+- Each completion needs hand-ticked safety checks. A side-effects return also needs the prescriber-referral notice acknowledged.
+- One active container per type. A record is never split. When a visit does not fit, the pharmacist confirms the replacement; otherwise nothing is saved.
+- Returns are voided, never edited or deleted, and only while their containers are still active.
+- Costs are estimates (pens x `COST_PER_PEN`). Side-effect and dose-change returns are not priced.
+- Returned products are never reissued.
+
+## AI features and fallbacks
+
+All calls go through `AIHelper.ask` to the API in `config.txt`, with a 5 s connect and 8 s read timeout.
+
+| Feature | What the AI does | What Java checks | Without a usable reply |
+|---|---|---|---|
+| Counselling questions (pharmacist) | Writes 3 questions from reason, condition, expiry status and counts | Exactly 3 numbered questions, at most 25 words, no digits or units, no directive advice on dose, stopping, skipping or switching (English, Malay) | Fixed 5-step checklist (English) |
+| Patient chatbot (English, Bahasa Melayu; typed) | Picks up to 3 line numbers from the instruction sheet; it writes no text the patient sees | Urgent, medical and off-topic questions are answered with fixed text before any AI call; the reply must be line numbers only | "The assistant is unavailable." with the instruction sheet |
+| Report summary (manager; web and console) | Summarises the monthly or consolidated figures in at most 3 sentences, with one suggestion | Length, plain text, every number present in the figures, no month or year comparisons, no medicine advice | "Summary unavailable" under the unchanged report |
+| Loose patient speech (English, Bahasa Melayu) | Suggests one on-screen option when Java's own phrase tables find no match | Reply must be exactly one listed option or `NONE`; the patient confirms it | "I didn't understand"; touch always works |
+
+The AI never saves, completes, voids or records anything. Shown replies, rejections and failures are logged in `data/ai_log.txt`; the chatbot logs a category instead of the question, and spoken words are never logged.
+
+## Differences from the specification
+
+[EBRAMAC_SPEC.md](EBRAMAC_SPEC.md) is the plan the program was built from. Where they differ, this README describes the code.
+
+- Report summaries and the AI suggestion for loose speech go beyond the specification.
+- The counselling filter is narrower than the specification, so that plain history questions pass.
+- Staff voice commands are not built, and the chatbot has no microphone.
+
+## Known limits
+
+- The AI features are tested against a fake local server only. They are not verified against the real model, or for how well it handles Bahasa Melayu.
+- Voice input is not verified with a real microphone. Speech recognition is the browser's: it needs internet and may send audio to the browser vendor. PenReturn stores no audio.
+- The safety filters (urgent, medical and off-topic word lists, counselling advice filter, summary checks, number masking) are heuristics. They can miss things and can refuse harmless text.
+- The summary check does not notice a correct figure attached to the wrong branch or category.
+- Long numbers in typed or spoken patient text are masked before any AI call, but a spoken or typed name cannot be reliably removed.
+- Bahasa Melayu, Chinese and Tamil wording has not been recorded as checked by fluent speakers. Accessibility has not been tested with older volunteers.
+- Data is kept in text files. A save of several files writes temporary files first, but a crash between the renames can leave old and new files mixed.
+- The software cannot check that needles were really removed; the pharmacist's inspection does.
+
+## Data
+
+Pipe-delimited text files in `data/`:
+
+| File | Fields |
+|---|---|
+| `users.txt` | `staffId\|name\|role\|pin\|status` |
+| `containers.txt` | `containerId\|type\|capacity\|currentCount\|status\|sealedDate` |
+| `returns.txt` | `slipId\|date\|staffId\|reason\|condition\|expiry\|wastageCategory\|needleCount\|penBodyCount\|needleAttached\|sharpsContainerId\|penBodyContainerId\|counselled\|action\|aiUsed` |
+| `pickups.txt` | `manifestId\|containerId\|type\|date\|contractor\|staffId\|itemCount` |
+| `incidents.txt` | `incidentId\|date\|slipId\|type\|staffId\|note` |
+| `ai_log.txt` | `timestamp\|slipId\|inputSummary\|reply` |
+| `pending.txt` | Today's pending visits. Created while running; not committed. |
+| `instructions_en/bm/zh/ta.txt` | Patient instruction sheets |
+
+Unreadable lines are skipped; for every file except `ai_log.txt` the program warns and keeps a copy of the file. Reports go to `reports/` (`monthly_YYYY-MM.txt`, `export_<branch>_<month>.txt`, `consolidated_YYYY-MM.txt`, `manifest_<id>.txt`).
+
+### Sample data
+
+The committed files are made-up records for demonstration: 24 returns for branch B101 (11 in October 2026, one of them voided; 10 in November; 3 in early December), 6 containers (per type one collected, one sealed, one active), 2 pickups, 3 incidents and 10 AI log lines. The AI log replies are canned text, not output of a real model.
+
+`imports/export_B102_2026-11.txt` is a sample export from another branch (7 records, one voided) for the consolidation report for 2026-11.
+
+## Course constraints
+
+- Records are stored in plain arrays with `int` counters; no list, map or set from the Java Collections Framework stores objects. `java.util.Arrays` is used to copy and sort arrays.
+- `Staff`, `CollectionContainer` and `Report` are abstract classes with subclasses.
+- `ContainerFullException`, `SafetyGateException`, `ValidationException` and `AIServiceException` are the custom exceptions.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `src/backend/penreturn/` | All Java: rules, files, AI, web server, Swing and console |
+| `src/frontend/patient/`, `src/frontend/staff/` | Web pages; they hold no business rules |
+| `data/`, `imports/` | Data files and branch exports to consolidate |
+| `docs/` | [Setup](docs/SETUP.md), [staff web API](docs/STAFF_API.md), [contribution rules](docs/CONTRIBUTING.md) |

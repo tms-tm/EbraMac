@@ -1,12 +1,104 @@
 # PenReturn Setup Guide
 
 ## 1. Prerequisites
-- Java Development Kit (JDK 11 or newer) installed and added to your system `PATH`.
-- Windows Command Prompt or PowerShell (for `.bat` scripts).
-- Chrome or Edge browser (for the web frontend).
+
+- Windows, with Command Prompt or PowerShell for the `.bat` scripts.
+- Java Development Kit 11 or newer on your `PATH` (check with `javac -version`). The code compiles with `--release 11`; it has been run and tested on JDK 27 only.
+- Chrome or Edge for the web screens.
+- An API key only for the AI features. Everything else works without a key or internet.
+
+Run every command from the project folder.
 
 ## 2. Configuration (`config.txt`)
-1. Locate `config.example.txt` in the root folder of the repository.
-2. Copy it and rename the copy to `config.txt`:
-   ```powershell
-   copy config.example.txt config.txt
+
+```powershell
+copy config.example.txt config.txt
+```
+
+Put your key in `API_KEY`, or leave it empty to run without AI. `config.txt` holds the key and is never committed.
+
+| Key | Meaning |
+|---|---|
+| `API_KEY`, `API_URL`, `MODEL` | AI service |
+| `BRANCH_ID` | This branch, used in record IDs |
+| `COST_PER_PEN` | Price used for cost estimates |
+| `PENBODY_STREAM` | Recycling stream name for pen bodies |
+| `FRONTEND` | `WEB` (default) or `CONSOLE` |
+| `UI_MODE`, `USE_COLOR` | Console drawing only (`UNICODE` or `ASCII`) |
+| `PWA_ENABLED`, `PWA_PORT` | `PWA_ENABLED=false` stops the Swing window starting the web server; `PWA_PORT` is the web port |
+| `SHARPS_CAPACITY`, `PENBODY_CAPACITY` | Container sizes (`PENBODY_CAPACITY` at least 100) |
+| `CHECKED_LANGUAGES` | Patient languages offered: any of `en,bm,zh,ta` (default `en`) |
+
+## 3. Compile
+
+```powershell
+.\build.bat
+```
+
+or `javac -encoding UTF-8 -d bin src\backend\penreturn\*.java`. One warning about `ExtendedOpenOption` is expected.
+
+The other scripts compile only when `bin` has no classes yet, so run `build.bat` again after pulling changes.
+
+## 4. Run
+
+Start one of these:
+
+| Command | What starts |
+|---|---|
+| `.\run.bat` | What `FRONTEND` in `config.txt` says. `--web`, `--console` or `--gui` override it. |
+| `.\run_patient_app.bat` | The web server only |
+| `.\run_gui.bat` | The Swing staff window, with the web server unless `PWA_ENABLED=false` |
+
+Web screens:
+
+- Patient: `http://localhost:8080/`
+- Staff: `http://localhost:8080/staff/`
+
+The server listens on `127.0.0.1` only, so the pages open on this computer and not from phones or other devices. In a terminal, press Ctrl+C to stop.
+
+## 5. Demo accounts
+
+| Staff ID | Name (fictional) | Role | PIN |
+|---|---|---|---|
+| S101 | Dr. Alice Tan | Pharmacist | 1234 |
+| M201 | Marcus Wong | Manager | 5678 |
+| A301 | Elena Rodriguez | Administrator | 9999 |
+
+The PINs are stored in plain text in `data/users.txt`; replace them before any real use. Three wrong PINs lock an account for 60 seconds. Staff sessions end after 5 minutes without activity.
+
+## 6. A short walkthrough
+
+1. On the patient screen choose "Return pens", answer the questions and submit. Note the visit number.
+2. Log in as the pharmacist, open the visit, tick the safety checks and complete it.
+3. Log in as the manager and open the monthly report for 2026-10 or 2026-11.
+4. Consolidate 2026-11 with `export_B102_2026-11.txt`.
+5. Log in as the administrator to see the AI log and file integrity.
+
+Using the app changes the files in `data/`. To get the sample data back:
+
+```powershell
+git checkout -- data
+```
+
+This discards everything recorded since the last commit.
+
+## 7. Tests
+
+```powershell
+.\test.bat
+```
+
+or `java -cp bin penreturn.SystemVerificationTest`. The tests work in temporary folders; one scenario also reads the sample data in `data/`.
+
+To try 4 counselling prompts against the API in `config.txt`: `java -cp bin penreturn.PromptTest`.
+
+## 8. Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| `javac` is not recognised | Install a JDK and add its `bin` folder to `PATH`. |
+| Port 8080 is busy | Change `PWA_PORT` in `config.txt`. |
+| The program says another copy is running | Close it. Only one copy may use the data folder. After a crash the program asks before clearing `data\app.lock`. |
+| Only English is offered to patients | Add languages to `CHECKED_LANGUAGES` once a fluent speaker has checked them. |
+| AI features show their fallback | Check `API_KEY`, `API_URL` and the internet connection. The AI log (administrator) records failures. |
+| Voice input does nothing | It works in English and Bahasa Melayu, and needs a microphone, permission in the browser and internet. |
