@@ -116,12 +116,32 @@ public class MonthlyReport extends Report {
         }
     }
 
+    private Totals totals() {
+        Totals t = new Totals();
+        for (int i = 0; i < returnCount; i++)
+            if (returns[i] != null && returns[i].getDate().startsWith(month + "-")) t.add(returns[i]);
+        return t;
+    }
+
+    private boolean isAttachedIncident(IncidentRecord inc) {
+        return inc != null && "NEEDLE_ATTACHED".equals(inc.getType()) && inc.getDate().startsWith(month + "-")
+                && inc.isCounted(returns, returnCount);
+    }
+
+    ReportSummary summaryInput() {
+        ReportSummary s = new ReportSummary("Monthly summary", month, costPerPen);
+        s.branch(branchId);
+        totals().write(s.figures, costPerPen);
+        int attached = 0;
+        for (int i = 0; i < incidentCount; i++) if (isAttachedIncident(incidents[i])) attached++;
+        s.figures.append("  Needle-attached incidents: ").append(attached).append('\n');
+        return s;
+    }
+
     @Override
     public String generate() {
         String prefix = month + "-";
-        Totals t = new Totals();
-        for (int i = 0; i < returnCount; i++)
-            if (returns[i] != null && returns[i].getDate().startsWith(prefix)) t.add(returns[i]);
+        Totals t = totals();
 
         StringBuilder sb = new StringBuilder();
         sb.append("PENRETURN MONTHLY REPORT ").append(month).append('\n');
@@ -134,8 +154,7 @@ public class MonthlyReport extends Report {
         int attached = 0;
         for (int i = 0; i < incidentCount; i++) {
             IncidentRecord inc = incidents[i];
-            if (inc == null || !"NEEDLE_ATTACHED".equals(inc.getType()) || !inc.getDate().startsWith(prefix)
-                    || !inc.isCounted(returns, returnCount)) continue;
+            if (!isAttachedIncident(inc)) continue;
             attached++;
             list.append("  [").append(inc.getDate()).append("] ").append(inc.getSlipId()).append(" | ")
                     .append(inc.getStaffId()).append(" | ").append(inc.getNote()).append('\n');

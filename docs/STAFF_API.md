@@ -76,6 +76,9 @@ Send `aiQuestionsShown:true` only if `source` was `ai`. It is stored only when `
 | `POST /api/staff/reports/monthly` | `{month?:"YYYY-MM", overwrite?}` | `{file, text}` | `exists` (409, with `text`) |
 | `POST /api/staff/reports/export` | `{month?, overwrite?}` | `{file, text}` | `exists` (with `text`) |
 | `POST /api/staff/reports/consolidate` | `{month?, files:[plain names], overwrite?}` | `{file, text}`; warnings are in the text; local data unchanged | `exists` (with `text`) |
+| `POST /api/staff/reports/summary` | `{month?, files?:[plain names]}`; with `files` (may be empty) it summarises the consolidated report, without it the monthly report | `{summary: text or null, warning}`; `null` means show "Summary unavailable" under the report | the report routes' validation errors; 403 `forbidden` |
+
+The summary is made only on request. The report is built again from the current data and files; only the month, branch ids, fixed codes and figures go to the AI (a branch id that is not 1-3 letters then 1-5 digits is sent as `UNLISTED-x`). Java refuses replies over 3 sentences or 80 words, markdown or links, numbers that are not in the figures, numbers written as words, percentages, unknown branch ids, comparisons with other months or years, advice on medicines and advice on how patients use pens. An accepted reply shows the real id in place of `UNLISTED-x`. Known limit: a figure that is in the report but attached to the wrong branch or category is not detected. Show an accepted one labelled "AI summary - check against the figures above". The AI call runs outside the app lock and can take about 13 s. No report file is written; the reply, rejection or failure is logged with slip ID `SUMMARY`.
 
 ## Administrator
 

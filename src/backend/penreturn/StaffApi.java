@@ -133,6 +133,18 @@ class StaffApi {
             }
             return ok("\"source\":\"" + (c.fromAi ? "ai" : "checklist") + "\",\"questions\":" + strings(c.lines) + ",\"warning\":" + q(c.warning));
         }
+        if (route.equals("POST reports/summary")) {
+            Staff who;
+            synchronized (app) { who = session(auth); }
+            // outside the lock, like counselling; a "files" member means the consolidated report
+            String[] files = null;
+            if (body.get("files") != null) {
+                PenReturnApp.require(who, "export"); // the role comes before what is wrong with the body
+                files = body.strings("files", "files must be a list of file names.");
+            }
+            PenReturnApp.Summary r = app.reportSummary(who, body.str("month", ""), files, LocalDate.now());
+            return ok("\"summary\":" + q(r.text) + ",\"warning\":" + q(r.warning));
+        }
         synchronized (app) {
             return route(session(auth), ex.getRequestURI().getRawQuery(), route, p, body);
         }

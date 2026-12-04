@@ -220,7 +220,7 @@ public class PenReturnApp {
     // =========================================================================
 
     /** Refuses with nothing changed unless this active staff member's role may do the action (see Staff.menuItems). */
-    private static void require(Staff staff, String action) throws ValidationException {
+    static void require(Staff staff, String action) throws ValidationException {
         if (staff == null || !staff.isActive() || !staff.can(action))
             throw new ValidationException("forbidden", "Your role is not allowed to do this.");
     }
@@ -1118,6 +1118,47 @@ public class PenReturnApp {
         for (int i = 0; i < fileNames.length; i++) files[i] = fileManager.readImport(fileNames[i], m);
         return new ConsolidatedReport("REP-C-" + branchId + "-" + m.replace("-", ""), today.toString(), branchId, m,
                 returns, returnCount, files, costPerPen, costIsDefault);
+    }
+
+    /** What reportSummary shows: the checked AI text, or null when the summary is unavailable. */
+    public static class Summary {
+        public final String text;
+        /** "" or why the AI log could not be written. */
+        public final String warning;
+        Summary(String text, String warning) { this.text = text; this.warning = warning; }
+    }
+
+    /**
+     * The manager's AI summary of the monthly report (files null) or of the consolidation of those import files,
+     * built again from the current data. Logs the shown reply, the rejection or the failure; writes no report.
+     * Deliberately not synchronized: only the figures are taken under the lock, the AI call can take seconds.
+     */
+    public Summary reportSummary(Staff staff, String month, String[] files, LocalDate today) throws ValidationException {
+        ReportSummary input;
+        synchronized (this) { // each report method checks the role
+            input = files == null ? monthlyReport(staff, month, today).summaryInput()
+                    : consolidationReport(staff, month, files, today).summaryInput();
+        }
+        String text = null, logged;
+        try {
+            String reply = aiHelper.ask(input.prompt());
+            try {
+                logged = text = input.check(reply);
+            } catch (AIServiceException rejected) {
+                logged = "REJECTED: " + rejected.getMessage() + " Summary not shown.\n"
+                        + (reply.length() > MAX_LOGGED_REPLY ? reply.substring(0, MAX_LOGGED_REPLY) : reply);
+            }
+        } catch (AIServiceException failed) {
+            logged = "FAILED: " + failed.getMessage() + " Summary not shown."; // AIHelper keeps keys and error bodies out
+        }
+        String warning = "";
+        try {
+            fileManager.appendAiLog(java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME),
+                    "SUMMARY", input.label, logged);
+        } catch (IOException e) {
+            warning = "The AI audit log could not be saved.";
+        }
+        return new Summary(text, warning);
     }
 
     /** The files waiting in the imports folder. */

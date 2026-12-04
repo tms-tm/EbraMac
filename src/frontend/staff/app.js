@@ -674,6 +674,23 @@ function manifestScreen(id) {
   load('history', 'Manifest ' + id, 'pickups/' + encodeURIComponent(id), j => [h('pre', null, j.text), h('div', { class: 'actions' }, button('Back to pickup history', historyScreen))]);
 }
 
+/* The AI summary of the report above it: asked for by a tap only; a reply for a report that is gone is dropped. */
+function summaryBox(req) {
+  const out = h('div', { role: 'status' });
+  const ask = button('Get AI summary', async () => {
+    ask.disabled = true;
+    out.replaceChildren(h('p', null, 'Waiting for the summary. This can take about 15 seconds.'));
+    const r = await api('POST', 'reports/summary', req, true);
+    if (r.gone || !out.isConnected) return;
+    ask.disabled = false;
+    out.replaceChildren(...[r.ok && r.j.summary
+      ? h('div', { class: 'note plain' }, h('p', null, h('strong', null, 'AI summary - check against the figures above')), h('p', null, r.j.summary))
+      : h('p', { class: 'note' }, 'Summary unavailable'),
+      r.ok && r.j.warning ? h('p', { class: 'note' }, r.j.warning) : null].filter(Boolean));
+  });
+  return h('div', null, h('div', { class: 'actions' }, ask), out);
+}
+
 /* Saves a report; on "exists" shows the new text and asks before overwriting. */
 async function saveReport(path, req, out, name) {
   out.replaceChildren(h('p', { role: 'status' }, 'Working…'));
@@ -682,7 +699,8 @@ async function saveReport(path, req, out, name) {
   let kept = false;
   const show = (kind, text, report) => {
     const m = slot();
-    out.replaceChildren(...[m, report ? h('pre', { tabindex: '0', 'aria-label': name }, report) : null].filter(Boolean));
+    out.replaceChildren(...[m, report ? h('pre', { tabindex: '0', 'aria-label': name }, report) : null,
+      report && path !== 'reports/export' ? summaryBox(req) : null].filter(Boolean));
     m.show(kind, text);
   };
   if (r.status === 409 && r.j.error === 'exists') {

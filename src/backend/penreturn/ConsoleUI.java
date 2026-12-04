@@ -631,10 +631,12 @@ public class ConsoleUI {
     private void exportMonthlyReport(Staff staff) {
         renderer.renderSectionStep(1, 1, "Monthly Report");
         try {
-            MonthlyReport rep = app.monthlyReport(staff, readMonth(), LocalDate.now());
+            String month = readMonth();
+            MonthlyReport rep = app.monthlyReport(staff, month, LocalDate.now());
             String text = rep.generate();
             System.out.println("\n" + text);
             saveReportFile(rep.getFileName(), text);
+            offerSummary(staff, month, null);
         } catch (ValidationException | RuntimeException e) {
             renderer.printError("No report: " + e.getMessage());
         }
@@ -687,10 +689,25 @@ public class ConsoleUI {
             String text = rep.generate();
             System.out.println("\n" + text);
             saveReportFile(rep.getFileName(), text);
+            offerSummary(staff, month, chosen);
         } catch (ValidationException | RuntimeException e) {
             renderer.printError("No report: " + e.getMessage());
         }
         reader.readLine("Press Enter to continue...");
+    }
+
+    /** The AI summary of the report just shown (files null: the monthly report); asked for, never automatic. */
+    private void offerSummary(Staff staff, String month, String[] files) {
+        if (!reader.readYesNo("Get an AI summary of this report? (Y/N): ")) return;
+        System.out.println("Please wait: asking the AI assistant...");
+        try {
+            PenReturnApp.Summary s = app.reportSummary(staff, month, files, LocalDate.now());
+            if (s.text == null) renderer.printWarning("Summary unavailable");
+            else System.out.println("\nAI summary - check against the figures above\n" + s.text);
+            if (!s.warning.isEmpty()) renderer.printWarning(s.warning);
+        } catch (ValidationException | RuntimeException e) {
+            renderer.printWarning("Summary unavailable"); // the report above stays as it is
+        }
     }
 
     /** Saves into the reports folder, asking before an existing file is replaced. */

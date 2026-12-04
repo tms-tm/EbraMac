@@ -86,6 +86,17 @@ public class ConsolidatedReport extends Report {
     int getBranchCount() { return branchCount; }
     int getDuplicateCount() { return duplicates; }
 
+    ReportSummary summaryInput() {
+        ReportSummary s = new ReportSummary("Consolidation summary, branches=" + branchCount + ",", month, costPerPen);
+        for (int i = 0; i < branchCount; i++) {
+            s.branch(branches[i]);
+            totals[i].write(s.figures, costPerPen);
+        }
+        s.figures.append("\nOVERALL (").append(branchCount).append(" branches)\n");
+        overall.write(s.figures, costPerPen);
+        return s;
+    }
+
     @Override
     public String generate() {
         StringBuilder sb = new StringBuilder();
