@@ -1113,12 +1113,14 @@ public class PenReturnApp {
                 returns, returnCount, files, costPerPen, costIsDefault);
     }
 
-    /** What reportSummary shows: the checked AI text, or null when the summary is unavailable. */
+    /** What reportSummary and healthSummary show: the checked AI text, or null when the summary is unavailable. */
     public static class Summary {
         public final String text;
         /** "" or why the AI log could not be written. */
         public final String warning;
-        Summary(String text, String warning) { this.text = text; this.warning = warning; }
+        /** The figures the AI was given, with an accepted health summary only; otherwise null. */
+        public final String figures;
+        Summary(String text, String warning, String figures) { this.text = text; this.warning = warning; this.figures = figures; }
     }
 
     /**
@@ -1132,6 +1134,22 @@ public class PenReturnApp {
             input = files == null ? monthlyReport(staff, month, today).summaryInput()
                     : consolidationReport(staff, month, files, today).summaryInput();
         }
+        return askSummary(input);
+    }
+
+    /**
+     * The administrator's AI summary of the current key figures and data file line counts. Logged like
+     * reportSummary; changes no record. Not synchronized for the same reason.
+     */
+    public Summary healthSummary(Staff admin, LocalDate today) throws ValidationException {
+        ReportSummary input;
+        synchronized (this) { // kpis checks the role
+            input = ReportSummary.health(kpis(admin, today), integrityRows(admin));
+        }
+        return askSummary(input);
+    }
+
+    private Summary askSummary(ReportSummary input) {
         String text = null, logged;
         try {
             String reply = aiHelper.ask(input.prompt());
@@ -1151,7 +1169,7 @@ public class PenReturnApp {
         } catch (IOException e) {
             warning = "The AI audit log could not be saved.";
         }
-        return new Summary(text, warning);
+        return new Summary(text, warning, text == null ? null : input.shownFigures());
     }
 
     /** The files waiting in the imports folder. */

@@ -145,6 +145,12 @@ class StaffApi {
             PenReturnApp.Summary r = app.reportSummary(who, body.str("month", ""), files, LocalDate.now());
             return ok("\"summary\":" + q(r.text) + ",\"warning\":" + q(r.warning));
         }
+        if (route.equals("POST kpis/summary")) {
+            Staff who;
+            synchronized (app) { who = session(auth); }
+            PenReturnApp.Summary r = app.healthSummary(who, LocalDate.now()); // outside the lock too
+            return ok("\"summary\":" + q(r.text) + ",\"figures\":" + q(r.figures) + ",\"warning\":" + q(r.warning));
+        }
         synchronized (app) {
             return route(session(auth), ex.getRequestURI().getRawQuery(), route, p, body);
         }

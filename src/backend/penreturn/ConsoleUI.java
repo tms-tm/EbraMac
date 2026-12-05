@@ -699,14 +699,19 @@ public class ConsoleUI {
     /** The AI summary of the report just shown (files null: the monthly report); asked for, never automatic. */
     private void offerSummary(Staff staff, String month, String[] files) {
         if (!reader.readYesNo("Get an AI summary of this report? (Y/N): ")) return;
+        printSummary("AI summary - check against the figures above", () -> app.reportSummary(staff, month, files, LocalDate.now()));
+    }
+
+    private void printSummary(String heading, java.util.concurrent.Callable<PenReturnApp.Summary> call) {
         System.out.println("Please wait: asking the AI assistant...");
         try {
-            PenReturnApp.Summary s = app.reportSummary(staff, month, files, LocalDate.now());
+            PenReturnApp.Summary s = call.call();
             if (s.text == null) renderer.printWarning("Summary unavailable");
-            else System.out.println("\nAI summary - check against the figures above\n" + s.text);
+            else System.out.println("\n" + heading + "\n" + s.text);
+            if (s.figures != null) System.out.println("\nFigures the AI was given\n" + s.figures);
             if (!s.warning.isEmpty()) renderer.printWarning(s.warning);
-        } catch (ValidationException | RuntimeException e) {
-            renderer.printWarning("Summary unavailable"); // the report above stays as it is
+        } catch (Exception e) {
+            renderer.printWarning("Summary unavailable"); // the figures above stay as they are
         }
     }
 
@@ -819,6 +824,8 @@ public class ConsoleUI {
                 "Pending visits today:    " + k.pendingVisits
             });
             renderer.renderContainerDashboard(k.activeContainers, k.activeContainers.length);
+            if (reader.readYesNo("Get an AI summary of these figures? (Y/N): "))
+                printSummary("AI summary - check against the figures the AI was given, below", () -> app.healthSummary(admin, LocalDate.now()));
         } catch (ValidationException e) {
             renderer.printError(e.getMessage());
         }

@@ -7,8 +7,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The manager's AI summary of one report: what the AI may see (branch ids, fixed codes and figures
- * computed in Java, never text from a record or file) and the checks a reply must pass before it is shown.
+ * One AI summary (the manager's of a report, or the administrator's of the key figures): what the AI may
+ * see (branch ids, fixed codes and figures computed in Java, never text from a record or file) and the
+ * checks a reply must pass before it is shown.
  */
 final class ReportSummary {
     private static final int MAX_SENTENCES = 3, MAX_WORDS = 80;
@@ -19,11 +20,38 @@ final class ReportSummary {
     private final String[] realIds = new String[ConsolidatedReport.MAX_FILES + 1];
     private int branchCount;
     final StringBuilder figures = new StringBuilder();
+    private final boolean health;
 
     ReportSummary(String label, String month, double costPerPen) {
+        this(label, month, false);
+        figures.append("Price per pen: ").append(MonthlyReport.Totals.rm(costPerPen)).append('\n');
+    }
+
+    private ReportSummary(String label, String month, boolean health) {
         this.label = label + " " + month;
         this.month = month;
-        figures.append("Price per pen: ").append(MonthlyReport.Totals.rm(costPerPen)).append('\n');
+        this.health = health;
+    }
+
+    /** The administrator's health summary: the key figures and the data files' line counts, nothing else. */
+    static ReportSummary health(PenReturnApp.Kpis k, String[][] integrity) {
+        ReportSummary s = new ReportSummary("Health summary", k.month, true);
+        s.figures.append("Records: ").append(k.records).append("\nPens: ").append(k.pens)
+                .append("\nLoose needles: ").append(k.looseNeedles).append("\nIncidents: ").append(k.incidents)
+                .append("\nVoided records: ").append(k.voided).append("\nAI replies shown: ").append(k.aiReplies)
+                .append("\nAI failures: ").append(k.aiFailures).append("\nPending visits today: ").append(k.pendingVisits)
+                .append("\n\nACTIVE CONTAINERS\n");
+        for (int i = 0; i < k.activeContainers.length; i++) {
+            CollectionContainer c = k.activeContainers[i];
+            s.figures.append("  ").append(c instanceof SharpsContainer ? "Sharps" : "Pen body").append(": count ")
+                    .append(c.getCurrentCount()).append(", capacity ").append(c.getCapacity()).append('\n');
+        }
+        s.figures.append("\nDATA FILES\n");
+        // without ".txt": a reply repeating it would not count as plain text
+        for (int i = 0; i < integrity.length; i++)
+            s.figures.append("  ").append(integrity[i][0].replace(".txt", "")).append(": valid lines ").append(integrity[i][1])
+                    .append(", skipped lines ").append(integrity[i][2]).append('\n');
+        return s;
     }
 
     /** Adds a branch heading. An id from an imported file that does not look like a branch id is replaced. */
@@ -35,16 +63,24 @@ final class ReportSummary {
         figures.append("\nBRANCH ").append(shown).append('\n');
     }
 
+    /** The administrator's input as shown under an accepted reply; null for a report, which is on screen itself. */
+    String shownFigures() {
+        return health ? "Month: " + month + "\n" + figures : null;
+    }
+
     String prompt() {
-        return "You help a pharmacy manager read a report about returned injectable pens.\n"
-                + "TASK: summarise the FIGURES in English and include one suggestion to reduce preventable waste.\n"
+        return (health ? "You help the administrator of a pharmacy program that records returned injectable pens.\n"
+                        + "TASK: summarise the health of the program from the FIGURES in English and include one practical suggestion for the administrator.\n"
+                : "You help a pharmacy manager read a report about returned injectable pens.\n"
+                        + "TASK: summarise the FIGURES in English and include one suggestion to reduce preventable waste.\n")
                 + "RULES:\n"
                 + "- At most " + MAX_SENTENCES + " sentences and " + MAX_WORDS + " words. Plain text only: no lists, markdown, links or abbreviations.\n"
                 + "- Use only numbers that appear in FIGURES, written as digits. No percentages, no new calculations, "
                 + "no numbers written as words (not even \"one\").\n"
-                + "- Name only the branches in FIGURES, exactly as written.\n"
+                + (health ? "" : "- Name only the branches in FIGURES, exactly as written.\n")
                 + "- No comparisons with other months or years.\n"
-                + "- The suggestion must be about dispensing or stock, not about how patients use pens.\n"
+                + (health ? "- The suggestion must be about running the program, such as containers, waiting visits, data files or AI failures.\n"
+                        : "- The suggestion must be about dispensing or stock, not about how patients use pens.\n")
                 + "- Never advise about doses, or about stopping, skipping, switching or changing any medicine.\n"
                 + "FIGURES for month " + month + ":\n" + figures;
     }

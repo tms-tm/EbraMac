@@ -3214,6 +3214,135 @@ public class SystemVerificationTest {
             rmTree(dir37);
         }
 
+        // SCENARIO 38: ADMINISTRATOR AI HEALTH SUMMARY (a fake AI on this computer, a temporary folder)
+        System.out.println("\n[TEST SCENARIO 38] Administrator AI health summary: figures only, reply checks, fallbacks, role, log...");
+        com.sun.net.httpserver.HttpServer ai38 = null;
+        PatientServer srv38 = null;
+        File dir38 = null;
+        try {
+            final java.util.concurrent.atomic.AtomicReference<String> answer = new java.util.concurrent.atomic.AtomicReference<>("");
+            final java.util.concurrent.atomic.AtomicReference<String> sent = new java.util.concurrent.atomic.AtomicReference<>("");
+            final java.util.concurrent.atomic.AtomicInteger status = new java.util.concurrent.atomic.AtomicInteger(200);
+            final java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+            final java.util.concurrent.atomic.AtomicReference<PenReturnApp> running = new java.util.concurrent.atomic.AtomicReference<>();
+            final java.util.concurrent.atomic.AtomicBoolean free = new java.util.concurrent.atomic.AtomicBoolean(true);
+            ai38 = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+            ai38.createContext("/", ex -> {
+                sent.set(new String(ex.getRequestBody().readAllBytes(), "UTF-8"));
+                calls.incrementAndGet();
+                try { // a synchronized app method answers while the AI call is open
+                    java.util.concurrent.CompletableFuture.runAsync(() -> running.get().getStaffCount()).get(2, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (Exception e) { free.set(false); }
+                byte[] out = answer.get().getBytes("UTF-8");
+                ex.sendResponseHeaders(status.get(), out.length);
+                ex.getResponseBody().write(out);
+                ex.close();
+            });
+            ai38.start();
+            dir38 = java.nio.file.Files.createTempDirectory("penreturn-health").toFile();
+            final String key = "sk-fake-key-38";
+            String url = "API_URL=http://127.0.0.1:" + ai38.getAddress().getPort() + "/ai";
+            java.time.LocalDate now = java.time.LocalDate.now();
+            String month = now.toString().substring(0, 7);
+            writeLines(new File(dir38, "config.txt"), "API_KEY=" + key, url, "BRANCH_ID=B101", "COST_PER_PEN=1200.50", "SECRETSETTING=SECRETVALUE");
+            writeLines(new File(dir38, "users.txt"), "S101|SECRETPHARM|PHARMACIST|7391|ACTIVE", "M101|SECRETMANAGER|MANAGER|4821|ACTIVE",
+                    "A101|SECRETADMIN|ADMIN|9157|ACTIVE");
+            writeLines(new File(dir38, "containers.txt"), "SC-B101-01|SHARPS|100|3|ACTIVE|-", "PC-B101-01|PENBODY|250|7|ACTIVE|-");
+            writeLines(new File(dir38, "returns.txt"),
+                    row("B101-RET-0001", month + "-01", "NO_LONGER_NEEDED", "UNOPENED", "UNEXPIRED", "PREVENTABLE", 0, 7, "N", "Y", "SECRETACTION", "Y"),
+                    "SECRETBROKENLINE");
+            writeLines(new File(dir38, "ai_log.txt"), "2020-01-01T10:00:00|SECRETSLIP|SECRETINPUT|SECRETREPLY");
+            FileManager fm = new FileManager(dir38.getAbsolutePath());
+            PenReturnApp app = new PenReturnApp(fm);
+            running.set(app);
+            Staff admin = new Administrator("A101", "T", "1234");
+            String files = dirSnapshot(dir38).replaceAll("ai_log[^:]*:[^;]*;", "");
+
+            String good = "This month has 1 record with 7 pens, and the sharps container holds 3 of 100 items. The returns file has 1 skipped line. "
+                    + "Check that skipped line with the branch team.";
+            answer.set(aiReply(good));
+            PenReturnApp.Summary r = app.healthSummary(admin, now);
+            int[] n = new int[1];
+            FileManager.AiLogEntry[] log = fm.loadAiLogs(n);
+            check(good.equals(r.text) && r.warning.isEmpty(), "valid reply: " + log[n[0] - 1].reply);
+            String q = sent.get();
+            check(q.contains("Records: 1") && q.contains("Pens: 7") && q.contains("Sharps: count 3, capacity 100") && q.contains("Pen body: count 7, capacity 250")
+                    && q.contains("returns: valid lines 1, skipped lines 1") && q.contains("users: valid lines 3, skipped lines 0"), "figures sent: " + q);
+            String[] never = {"SECRET", "S101", "M101", "A101", "7391", "4821", "9157", key, "B101", "SC-", "PC-", "RET-", "1200", "Price", "127.0.0.1", "BRANCH"};
+            for (int i = 0; i < never.length; i++) check(!q.contains(never[i]), "must not be sent: " + never[i] + " in " + q);
+            // the figures returned are the ones sent, not a later reading (the log has grown by this call)
+            check(r.figures.startsWith("Month: " + month + "\n") && r.figures.contains("ai_log: valid lines 1,")
+                    && q.contains(AIHelper.escapeJson(r.figures.substring(r.figures.indexOf('\n') + 1))), "figures returned: " + r.figures);
+            check(log[n[0] - 1].slipId.equals("SUMMARY") && log[n[0] - 1].summary.equals("Health summary " + month)
+                    && log[n[0] - 1].reply.equals(good), "shown reply logged");
+
+            String[] bad = {"There were 999 pens.", "There were seven pens.", "Pens rose since last month.", "See returns.txt for 1 skipped line.",
+                    "Reduce insulin doses.", "Pens: 7. Records: 1. Skipped: 1. Check them.", "word ".repeat(80) + "end."};
+            for (int i = 0; i < bad.length; i++) {
+                answer.set(aiReply(bad[i]));
+                r = app.healthSummary(admin, now);
+                check(r.text == null && r.figures == null, "must be rejected: " + bad[i]);
+                log = fm.loadAiLogs(n);
+                check(log[n[0] - 1].reply.startsWith("REJECTED:") && log[n[0] - 1].summary.equals("Health summary " + month), "rejection logged");
+            }
+            status.set(500);
+            answer.set("{\"error\":\"bad key " + key + "\"}");
+            check(app.healthSummary(admin, now).text == null, "HTTP error");
+            status.set(200);
+            log = fm.loadAiLogs(n);
+            check(log[n[0] - 1].reply.startsWith("FAILED:") && log[n[0] - 1].reply.contains("500"), "failure logged");
+            check(!new String(bytes(dir38, "ai_log.txt"), "UTF-8").contains(key), "no key in the log");
+            check(dirSnapshot(dir38).replaceAll("ai_log[^:]*:[^;]*;", "").equals(files), "no data changed");
+            check(free.get(), "the AI call does not hold the app lock");
+
+            int before = calls.get(), logged = n[0];
+            Staff[] others = {PH, MG, null};
+            for (int i = 0; i < others.length; i++) {
+                try { app.healthSummary(others[i], now); check(false, "only the administrator"); }
+                catch (ValidationException e) { check(DENIED.equals(e.getMessage()), e.getMessage()); }
+            }
+            srv38 = new PatientServer(app, 0);
+            srv38.start();
+            java.net.http.HttpClient c = java.net.http.HttpClient.newHttpClient();
+            int port = srv38.getPort();
+            check(api(c, port, "kpis/summary", null, "{}").startsWith("401"), "no token");
+            String[][] logins = {{"S101", "7391"}, {"M101", "4821"}};
+            for (int i = 0; i < logins.length; i++) {
+                String t = tokenOf(api(c, port, "login", null, "{\"staffId\":\"" + logins[i][0] + "\",\"pin\":\"" + logins[i][1] + "\"}"));
+                check(api(c, port, "kpis/summary", t, "{}").startsWith("403"), "refused over HTTP: " + logins[i][0]);
+            }
+            check(httpCall(c, port, "POST", "/api/staff/kpis/summary", "{}", "text/plain", null).startsWith("415"), "non-JSON POST");
+            check(httpCall(c, port, "POST", "/api/staff/kpis/summary", "{}", "application/json", "http://evil.example").startsWith("403"), "foreign Origin");
+            fm.loadAiLogs(n);
+            check(calls.get() == before && n[0] == logged, "refusals call and log nothing");
+            String ad = tokenOf(api(c, port, "login", null, "{\"staffId\":\"A101\",\"pin\":\"9157\"}"));
+            answer.set(aiReply(good));
+            String got = api(c, port, "kpis/summary", ad, "{}");
+            check(got.startsWith("200") && got.contains("\"summary\":\"This month has 1 record") && got.contains("\"warning\":\"\"")
+                    && got.contains("\"figures\":\"Month: " + month) && got.contains("Sharps: count 3, capacity 100"), "over HTTP: " + got);
+            answer.set(aiReply("There were 999 pens."));
+            got = api(c, port, "kpis/summary", ad, "{}");
+            check(got.startsWith("200") && got.contains("\"summary\":null") && got.contains("\"figures\":null"), "a rejection is not an error: " + got);
+
+            writeLines(new File(dir38, "config.txt"), url, "BRANCH_ID=B101");
+            before = calls.get();
+            FileManager noKey = new FileManager(dir38.getAbsolutePath());
+            check(new PenReturnApp(noKey).healthSummary(admin, now).text == null && calls.get() == before, "no key");
+            log = noKey.loadAiLogs(n);
+            check(log[n[0] - 1].reply.startsWith("FAILED:"), "no key logged");
+
+            System.out.println("  --> [PASS] Health summary: figures only, reply checks, fallbacks, administrator only, log.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 38 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            if (srv38 != null) srv38.stop();
+            if (ai38 != null) ai38.stop(0);
+            rmTree(dir38);
+        }
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");

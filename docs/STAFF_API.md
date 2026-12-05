@@ -85,6 +85,7 @@ The summary is made only on request. The report is built again from the current 
 | Route | Body | Response | Errors |
 |---|---|---|---|
 | `GET /api/staff/kpis` | | `{month, records, pens, looseNeedles, incidents, voided, aiReplies, aiFailures, pendingVisits, containers:[active]}` | |
+| `POST /api/staff/kpis/summary` | `{}` | `{summary: text or null, figures: text or null, warning}`; `figures` is what the AI was given (only with a summary); `summary` `null` means show "Summary unavailable" under the figures | 403 `forbidden` |
 | `GET /api/staff/users` | | `{users:[{staffId,name,role,status}]}` (never a PIN) | |
 | `POST /api/staff/users` | `{name, role:"PHARMACIST|MANAGER|ADMIN", pin, pinAgain}` | `{staffId}` | validation, `full` |
 | `POST /api/staff/users/{id}/deactivate`, `/reactivate` | `{}` | `{}` | not yourself; one active admin must remain |
@@ -92,6 +93,8 @@ The summary is made only on request. The report is built again from the current 
 | `GET /api/staff/ai-log?page=1` | | `{total, page, pageCount, entries:[{timestamp,slipId,inputSummary,reply}]}` 10 per page, newest first | |
 | `GET /api/staff/integrity` | | `{files:[{file,valid,skipped}]}` | |
 | `GET /api/staff/config` | | `{settings:[{key,value}]}` read only; secret values show `(hidden)` | |
+
+The health summary (`kpis/summary`) is made only on request. Only figures go to the AI: the current month, the `kpis` counts, each active container's type, count and capacity, and each data file's valid and skipped line counts. No names, ids, settings, log text or record text. Java checks the reply like the report summary. Show an accepted one labelled "AI summary - check against the figures the AI was given, below", with `figures` under it headed "Figures the AI was given" (a later reading of the figures can differ: each summary adds a log line). The AI call runs outside the app lock; no record changes. The reply, rejection or failure is logged with slip ID `SUMMARY` and input `Health summary YYYY-MM`.
 
 ## Chatbot lines in the AI log and KPIs
 

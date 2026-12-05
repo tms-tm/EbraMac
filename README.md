@@ -22,8 +22,8 @@ Then open the patient screen at <http://localhost:8080/> or the staff screen at 
 |---|---|---|---|
 | Patient (no login) | Guided return of up to 5 pen groups and loose needles, gets a visit number such as `V-014`; typed or spoken questions to the chatbot; voice input (English, Bahasa Melayu) | none | none |
 | Pharmacist | Pending visits and walk-ins, safety ticks, counselling, complete or cancel, search, void, containers and sealing | same | same, plus the patient instruction sheet |
-| Manager | Containers, pickups and manifests, search, monthly report, export, consolidation, AI summary | same | same without the AI summary |
-| Administrator | Key figures, staff accounts, AI log, file integrity, configuration | same | same screens |
+| Manager | Containers, pickups and manifests, search, monthly report, export, consolidation, AI summary | same | same |
+| Administrator | Key figures, AI health summary, staff accounts, AI log, file integrity, configuration | same | same screens |
 
 Staff screens are in English. Patient screens have English, Bahasa Melayu, Chinese and Tamil; only the languages listed in `CHECKED_LANGUAGES` are offered (default `en`).
 
@@ -47,7 +47,8 @@ All calls go through `AIHelper.ask` to the API in `config.txt`, with a 5 s conne
 |---|---|---|---|
 | Counselling questions (pharmacist) | Writes 3 questions from reason, condition, expiry status and counts | Exactly 3 numbered questions, at most 25 words, no digits or units, no directive advice on dose, stopping, skipping or switching (English, Malay) | Fixed 5-step checklist (English) |
 | Patient chatbot (English, Bahasa Melayu; typed or spoken) | Picks up to 3 line numbers from the instruction sheet; it writes no text the patient sees | Urgent, medical and off-topic questions are answered with fixed text before any AI call; the reply must be line numbers only | "The assistant is unavailable." with the instruction sheet |
-| Report summary (manager; web and console) | Summarises the monthly or consolidated figures in at most 3 sentences, with one suggestion | Length, plain text, every number present in the figures, no month or year comparisons, no medicine advice | "Summary unavailable" under the unchanged report |
+| Report summary (manager) | Summarises the monthly or consolidated figures in at most 3 sentences, with one suggestion | Length, plain text, every number present in the figures, no month or year comparisons, no medicine advice | "Summary unavailable" under the unchanged report |
+| Health summary (administrator) | Summarises the month's key figures and the data files' line counts in at most 3 sentences, with one suggestion | The same checks as the report summary | "Summary unavailable" under the unchanged figures |
 | Loose patient speech (English, Bahasa Melayu) | Suggests one on-screen option when Java's own phrase tables find no match | Reply must be exactly one listed option or `NONE`; the patient confirms it | "I didn't understand"; touch always works |
 
 The AI never saves, completes, voids or records anything. Shown replies, rejections and failures are logged in `data/ai_log.txt`; the chatbot logs a category instead of the question, and spoken words are never logged.
@@ -56,7 +57,7 @@ The AI never saves, completes, voids or records anything. Shown replies, rejecti
 
 [EBRAMAC_SPEC.md](EBRAMAC_SPEC.md) is the plan the program was built from. Where they differ, this README describes the code.
 
-- Report summaries and the AI suggestion for loose speech go beyond the specification.
+- Report summaries, the administrator health summary and the AI suggestion for loose speech go beyond the specification.
 - The counselling filter is narrower than the specification, so that plain history questions pass.
 - Staff voice commands are not built.
 

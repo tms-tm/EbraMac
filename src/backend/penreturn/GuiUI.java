@@ -31,6 +31,7 @@ public class GuiUI {
     private Timer idleTimer;
     private final java.awt.event.AWTEventListener idleListener = ev -> { if (idleTimer != null) idleTimer.restart(); };
     private String loginNotice = " ";
+    private int summaryView; // bumped when a summary's page or report window is left: a late AI reply is then dropped
 
     private static final String[] REASONS = {"SIDE_EFFECTS", "DOSE_CHANGE", "EXPIRED", "NO_LONGER_NEEDED", "OTHER"};
     private static final String[] REASON_LABELS = {"Side effects", "Dose changed", "Expired", "No longer needed", "Other"};
@@ -196,6 +197,7 @@ public class GuiUI {
         if (idleTimer != null) idleTimer.stop();
         idleTimer = null;
         Toolkit.getDefaultToolkit().removeAWTEventListener(idleListener);
+        summaryView++;
         staff = null;
         currentPage = null;
         lastWaitingCount = -1;
@@ -236,6 +238,7 @@ public class GuiUI {
 
     private void show(String page, PendingReturn fromPending) {
         currentPage = page;
+        summaryView++;
         JComponent body;
         synchronized (app) { // the web server may be changing the same data; building a page opens no dialog
         switch (page) {
@@ -1199,7 +1202,7 @@ public class GuiUI {
             try {
                 MonthlyReport rep = app.monthlyReport(staff, month, LocalDate.now());
                 String text = rep.generate();
-                showText("Monthly report", text);
+                showReport("Monthly report", text, month, null);
                 saveReportFile(rep.getFileName(), text);
             } catch (Exception ex) { fail("Could not create the report: " + ex.getMessage()); }
         }));
@@ -1230,7 +1233,7 @@ public class GuiUI {
                 if (chosen == null) return;
                 ConsolidatedReport rep = app.consolidationReport(staff, month, chosen, today);
                 String text = rep.generate();
-                showText("Consolidation " + month, text);
+                showReport("Consolidation " + month, text, month, chosen);
                 saveReportFile(rep.getFileName(), text);
             } catch (Exception ex) { fail("Could not create the report: " + ex.getMessage()); }
         }));
@@ -1307,14 +1310,74 @@ public class GuiUI {
     }
 
     private void showText(String title, String text) {
+        JOptionPane.showMessageDialog(frame, textBox(text, 480), title, JOptionPane.PLAIN_MESSAGE);
+    }
+
+    /** A report with the manager's AI summary under it (files null: the monthly report). */
+    private void showReport(String title, String text, String month, String[] files) {
+        JOptionPane.showMessageDialog(frame, reportPanel(text, month, files), title, JOptionPane.PLAIN_MESSAGE);
+        summaryView++; // the window is closed
+    }
+
+    private JPanel reportPanel(String text, String month, String[] files) {
+        final Staff who = staff;
+        JScrollPane summary = Ui.scroll(summaryBox("AI summary - check against the figures above",
+                () -> app.reportSummary(who, month, files, LocalDate.now())));
+        summary.setPreferredSize(new Dimension(720, 150)); // fixed: the dialog does not grow when the reply arrives
+        JPanel p = new JPanel(new BorderLayout(0, 10));
+        p.setOpaque(false);
+        p.add(textBox(text, 360), BorderLayout.CENTER);
+        p.add(summary, BorderLayout.SOUTH);
+        return p;
+    }
+
+    private JScrollPane textBox(String text, int height) {
         JTextArea a = new JTextArea(text);
         a.setEditable(false);
         a.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
         a.setBorder(new EmptyBorder(12, 14, 12, 14));
         a.setCaretPosition(0);
         JScrollPane sp = new JScrollPane(a);
-        sp.setPreferredSize(new Dimension(720, 480));
-        JOptionPane.showMessageDialog(frame, sp, title, JOptionPane.PLAIN_MESSAGE);
+        sp.setPreferredSize(new Dimension(720, height));
+        return sp;
+    }
+
+    // =====================================================================
+    // AI SUMMARY (manager reports, administrator overview)
+    // =====================================================================
+
+    /** A button with the AI summary under it: asked for by a click only, and fetched off the UI thread. */
+    private JPanel summaryBox(String heading, java.util.concurrent.Callable<PenReturnApp.Summary> call) {
+        final JButton ask = Ui.secondary("Get AI summary");
+        final JLabel out = new JLabel(" ");
+        ask.addActionListener(e -> {
+            final int mine = summaryView;
+            ask.setEnabled(false);
+            out.setText("Waiting for the summary. This can take about 15 seconds.");
+            new SwingWorker<PenReturnApp.Summary, Void>() {
+                @Override protected PenReturnApp.Summary doInBackground() throws Exception { return call.call(); }
+                @Override protected void done() {
+                    if (mine != summaryView) return;
+                    PenReturnApp.Summary s = null;
+                    try { s = get(); } catch (Exception ex) { /* shown as unavailable; the figures stay as they are */ }
+                    out.setText(summaryHtml(heading, s, 520));
+                    ask.setEnabled(true);
+                }
+            }.execute();
+        });
+        JPanel row = Ui.row(0);
+        row.add(ask);
+        JPanel box = Ui.stack(8);
+        Ui.add(box, row);
+        Ui.add(box, out);
+        return box;
+    }
+
+    private static String summaryHtml(String heading, PenReturnApp.Summary s, int width) {
+        String body = s == null || s.text == null ? "Summary unavailable" : "<b>" + Ui.esc(heading) + "</b><br>" + Ui.esc(s.text);
+        if (s != null && s.figures != null) body += "<br><br><b>Figures the AI was given</b><pre>" + Ui.esc(s.figures) + "</pre>";
+        if (s != null && !s.warning.isEmpty()) body += "<br>" + Ui.esc(s.warning);
+        return "<html><div style='width:" + width + "px'>" + body + "</div></html>";
     }
 
     // =====================================================================
@@ -1322,6 +1385,7 @@ public class GuiUI {
     // =====================================================================
 
     private JComponent overviewPage() {
+        final Staff who = staff;
         int pens = 0, needles = 0, breaches = 0, counselled = 0;
         ReturnRecord[] arr = app.getReturns();
         for (int i = 0; i < app.getReturnCount(); i++) {
@@ -1341,10 +1405,13 @@ public class GuiUI {
         grid.add(stat("Counselled", String.valueOf(counselled)));
         grid.add(stat("Pickups", String.valueOf(app.manifestCount())));
         grid.add(stat("Incidents", String.valueOf(IncidentRecord.countCounted(app.getIncidents(), app.getIncidentCount(), app.getReturns(), app.getReturnCount()))));
+        JPanel s = Ui.stack(16);
+        Ui.add(s, grid);
+        Ui.add(s, summaryBox("AI summary - check against the figures the AI was given, below", () -> app.healthSummary(who, LocalDate.now())));
         JPanel holder = new JPanel(new BorderLayout());
         holder.setOpaque(false);
-        holder.add(grid, BorderLayout.NORTH);
-        return page("Overview", "Branch " + app.getBranchId(), holder);
+        holder.add(s, BorderLayout.NORTH);
+        return page("Overview", "Branch " + app.getBranchId(), Ui.scroll(holder));
     }
 
     private JPanel stat(String label, String value) {
@@ -1455,6 +1522,9 @@ public class GuiUI {
     }
 
     private JComponent systemPage() {
+        String[][] settings;
+        try { settings = app.configRows(staff); } // hides the same keys as web and console
+        catch (ValidationException ex) { return page("Data & settings", null, emptyCard(ex.getMessage())); }
         JPanel s = Ui.stack(16);
         JPanel files = Ui.card(new BorderLayout(0, 10));
         files.add(Ui.heading("Data files"), BorderLayout.NORTH);
@@ -1470,13 +1540,7 @@ public class GuiUI {
         JPanel cfg = Ui.card(new BorderLayout(0, 10));
         cfg.add(Ui.heading("Settings (config.txt)"), BorderLayout.NORTH);
         StringBuilder c = new StringBuilder();
-        String[] k = app.getFileManager().getConfigKeys();
-        String[] v = app.getFileManager().getConfigValues();
-        for (int i = 0; i < k.length; i++) {
-            String val = v[i];
-            if (k[i].toUpperCase().contains("KEY") && !val.isEmpty()) val = "(hidden)";
-            c.append(String.format("%-18s %s%n", k[i], val));
-        }
+        for (int i = 0; i < settings.length; i++) c.append(String.format("%-18s %s%n", settings[i][0], settings[i][1]));
         cfg.add(mono(c.toString()), BorderLayout.CENTER);
         Ui.add(s, cfg);
         return page("Data & settings", "Read-only. Edit config.txt to change settings.", Ui.scroll(s));
