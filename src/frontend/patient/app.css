@@ -94,7 +94,16 @@ button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparen
 .band { background: var(--primary); color: var(--on-primary); padding: 14px 0 26px; -webkit-mask: var(--diecut); mask: var(--diecut); }
 .band-in { max-width: 48rem; margin: 0 auto; padding: 0 22px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .brand { margin: 0; font-size: 24px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
-.band .btn.ask { width: auto; min-height: 64px; font-size: 20px; padding: 8px 20px; border-color: var(--ink); box-shadow: 4px 5px 0 var(--ink); }
+.band .btn.ask { width: auto; min-height: 64px; font-size: 20px; padding: 8px 20px; gap: 10px; border-color: var(--ink); box-shadow: 4px 5px 0 var(--ink); }
+.tools { display: flex; flex-wrap: wrap; gap: 16px 24px; }
+
+/* Kenya's line: the real text holds the space (and is what screen readers read); the aria-hidden copy on top of it,
+   in the same grid cell, wraps identically, so typing or marking a word never moves anything. No cursor. */
+.inked { display: grid; }
+.inked > .real, .inked > .ink { grid-area: 1 / 1; }
+.inked > .real, .ink .ghost { color: transparent; }
+.ink mark { color: inherit; background: var(--casque-light); border-radius: 4px; box-shadow: 0 0 0 3px var(--casque-light); }
+.ink mark:empty { display: none; }
 
 /* ---------- needle-first card: a pinned paper note ---------- */
 .prep { position: relative; display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; align-items: start; margin: 0 0 34px; padding: 26px 24px 22px;

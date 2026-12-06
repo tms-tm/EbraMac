@@ -137,6 +137,21 @@ const TXT = {
     'மருந்தாளர் உங்கள் எண்ணைப் பார்த்தாரா? தனியுரிமைக்காக, இந்தத் திரை விரைவில் அழிக்கப்படும்.'
   ],
   idle_clear: ['Clear the screen now', 'Kosongkan skrin sekarang', '立即清除屏幕', 'இப்போதே திரையை அழி'],
+  snd_btn: ['Sound', 'Bunyi', '声音', 'ஒலி'],
+  snd_title: ['Sound and words', 'Bunyi dan perkataan', '声音和文字', 'ஒலியும் சொற்களும்'],
+  snd_blips: ['Soft sounds', 'Bunyi lembut', '轻柔提示音', 'மென்மையான ஒலிகள்'],
+  snd_voice: ['Read questions aloud', 'Bacakan soalan dengan kuat', '朗读问题', 'கேள்விகளைப் படித்துக் காட்டு'],
+  snd_off: ['No sound', 'Tiada bunyi', '无声音', 'ஒலி இல்லை'],
+  snd_blips_s: ['soft', 'lembut', '轻柔', 'மென்மை'],
+  snd_voice_s: ['read aloud', 'baca kuat', '朗读', 'படித்தல்'],
+  snd_off_s: ['off', 'tutup', '关', 'இல்லை'],
+  still_btn: ['Show all words at once', 'Tunjuk semua perkataan serentak', '一次显示全部文字', 'எல்லாச் சொற்களையும் ஒரே நேரத்தில் காட்டு'],
+  snd_novoice: [
+    'This computer cannot read {lang} aloud. The words stay on the screen.',
+    'Komputer ini tidak dapat membaca {lang} dengan kuat. Perkataan kekal pada skrin.',
+    '这台电脑无法朗读{lang}。文字会一直显示在屏幕上。',
+    'இந்தக் கணினியால் {lang} மொழியைப் படித்துக் காட்ட முடியாது. சொற்கள் திரையில் இருக்கும்.'
+  ],
   ask_btn: ['Ask a question', 'Tanya soalan', '提问', 'கேள்வி கேளுங்கள்'],
   chat_title: ['Ask a question', 'Tanya soalan', '提问', 'கேள்வி கேளுங்கள்'],
   chat_hint: [
@@ -184,6 +199,11 @@ const secs = (k, d) => (+QS.get(k) > 0 ? +QS.get(k) : d) * 1000;
 // ASSUMPTIONS to test with older volunteers: 90s before the warning, 30s of warning, 120s on the ticket screen.
 const WARN_MS = secs('warn', 90), RESET_MS = secs('reset', 30), DONE_MS = secs('done', 120);
 const MAX_GROUPS = 5;
+/* Sound and words. Every reset goes back to these, so one patient's choice never carries to the next.
+   The counter can change the default: ?sound=off|blips|voice and ?text=still. */
+const SND0 = ['off', 'blips', 'voice'].includes(QS.get('sound')) ? QS.get('sound') : 'blips';
+const STILL0 = QS.get('text') === 'still' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+let snd = SND0, still = STILL0;
 
 let allowed = ['en'];
 let chatLangs = []; // from the server; the chatbot is English and Bahasa Melayu only
@@ -233,7 +253,9 @@ const ICON = {
   needleoff: '<path d="M8 40l16-16 8 8-16 16H8z" stroke-width="3.5"/><path d="M24 24l6-6 8 8-6 6" stroke-width="3.5"/><path d="M42 14l4-4m2 6l6-6" stroke-width="3.5"/><path d="M40 8l16 16" stroke-width="2.5" stroke-dasharray="3 4"/>',
   warn: '<path d="M32 8L4 56h56z" stroke-width="5"/><path d="M32 26v14M32 47v1" stroke-width="6"/>',
   info: '<circle cx="32" cy="32" r="26" stroke-width="5"/><path d="M32 29v17M32 19v1" stroke-width="6"/>',
-  lang: '<circle cx="32" cy="32" r="26" stroke-width="4.5"/><path d="M6 32h52M32 6c-10 12-10 40 0 52M32 6c10 12 10 40 0 52" stroke-width="4"/>'
+  lang: '<circle cx="32" cy="32" r="26" stroke-width="4.5"/><path d="M6 32h52M32 6c-10 12-10 40 0 52M32 6c10 12 10 40 0 52" stroke-width="4"/>',
+  sound: '<path d="M8 24h10l14-12v40L18 40H8z" stroke-width="4.5"/><path d="M42 22c5 6 5 14 0 20M50 14c10 10 10 26 0 36" stroke-width="4.5"/>',
+  mute: '<path d="M8 24h10l14-12v40L18 40H8z" stroke-width="4.5"/><path d="M42 24l16 16M58 24L42 40" stroke-width="4.5"/>'
 };
 /* The mascot, Kenya: a rhinoceros hornbill in a teal bandana (after the PenReturn team's Kenya, redrawn here as
    flat paper cutouts). Faces right, towards the speech bubble. Still poses only; aria-hidden; no screen depends on it. */
@@ -295,7 +317,7 @@ function newGroup() {
   go('needle', S.groups.length);
 }
 function afterGroups() { go(S.looseNeedles === null ? 'loose' : 'summary'); }
-function resetAll() { micOff(); fresh(allowed.includes('en') ? 'en' : allowed[0]); hideModal(); idleWarned = false; show(); }
+function resetAll() { micOff(); snd = SND0; still = STILL0; fresh(allowed.includes('en') ? 'en' : allowed[0]); hideModal(); idleWarned = false; show(); }
 
 /* ---------- screens ---------- */
 const view = {};
@@ -547,7 +569,7 @@ async function sendQuestion() {
   const el = document.getElementById('reply');
   el.focus({ preventScroll: true });
   el.scrollIntoView({ block: 'start' });
-  if (mic && !modalKind) speak(c.reply.text);
+  if ((mic || snd === 'voice') && !modalKind) speak(c.reply.text);
 }
 
 /* ---------- render ---------- */
@@ -561,10 +583,24 @@ function show(keepIdle) {
   document.documentElement.lang = HTML_LANG[S.lang];
   const canAsk = chatLangs.includes(S.lang) && !['start', 'chat', 'success', 'fail'].includes(e.n);
   const band = h('header', { class: 'band' }, h('div', { class: 'band-in' }, h('p', { class: 'brand' }, 'PenReturn'),
-    canAsk && h('button', { type: 'button', class: 'btn ask', onclick: openChat }, t('ask_btn'))));
+    h('div', { class: 'tools' },
+      h('button', { type: 'button', class: 'btn ask', onclick: askSound }, icon(snd === 'off' ? 'mute' : 'sound', 28), t('snd_btn') + ': ' + t('snd_' + snd + '_s')),
+      canAsk && h('button', { type: 'button', class: 'btn ask', onclick: openChat }, t('ask_btn')))));
   const main = h('main', { class: 'wrap' }, micHere() && voiceBox(), view[e.n](e));
   if (POSE[e.n] && e.n !== 'success') main.prepend(scene(main, POSE[e.n], e.n === 'start'));
+  if (snd === 'voice' && !voiceFor(S.lang)) {
+    const n = h('p', { class: 'note plain novoice', role: 'note' }, icon('info', 32), h('span', null, t('snd_novoice', { lang: LANG_NAME[S.lang] })));
+    const sc = main.querySelector('.scene');
+    if (sc) sc.after(n); else main.prepend(n);
+  }
   document.getElementById('app').replaceChildren(band, main);
+  typing = null; marks = [];
+  if (lineFor !== e || lineLang !== S.lang) { // a new step or language, not a redraw of the same one
+    lineFor = e; lineLang = S.lang;
+    const line = main.querySelector('.bubble h1');
+    if (snd === 'voice') readScreen();
+    else if (line && !still && e.n !== 'fail') typeLine(line);
+  }
   const bar = document.getElementById('bar');
   bar.replaceChildren();
   const ended = e.n === 'success' || e.n === 'fail';
@@ -595,7 +631,12 @@ function showModal(kind, title, text, buttons) {
   stopSpeaking();
   m.replaceChildren(h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'mt', 'aria-describedby': 'md' },
     h('h2', { id: 'mt' }, title), h('p', { id: 'md' }, text), h('p', { id: 'mmsg', class: 'vmsg', role: 'status' }),
-    h('div', { class: 'stack' }, buttons.map((b, i) => h('button', { type: 'button', class: 'btn' + (i === 0 ? ' primary' : ''), 'data-opt': b.opt, onclick: b.fn }, b.label)))));
+    h('div', { class: 'stack' }, buttons.map((b, i) => {
+      const el = b.pressed != null ? choice(b.label, b.pressed, b.fn, b.opt)
+        : h('button', { type: 'button', class: 'btn' + (i === 0 ? ' primary' : ''), 'data-opt': b.opt, onclick: b.fn }, b.label);
+      el.disabled = !!b.disabled;
+      return el;
+    }))));
   m.hidden = false;
   for (const id of ['app', 'bar']) document.getElementById(id).inert = true;
   m.querySelector('button').focus();
@@ -627,6 +668,118 @@ function scene(main, pose, big) {
   if (after && after.classList.contains('hint')) bubble.append(after);
   return h('section', { class: big ? 'scene big' : 'scene' }, mascot(pose), bubble);
 }
+/* ---------- Kenya's line ----------
+   Only the question in the bubble types in, fast (at most 0.9 s), and any tap or key finishes it at once. Hints,
+   needle cards, notes, warnings, errors and the ticket never move. The buttons work from the first moment.
+   The real text stays in the element the whole time, so a screen reader hears it once and nothing shifts;
+   an aria-hidden copy laid exactly over it does the showing (and the word highlight when read aloud). */
+function inkOn(el, ghost) {
+  const text = el.textContent, a = document.createTextNode(ghost ? '' : text), m = h('mark'), b = h('span', { class: ghost ? 'ghost' : null }, ghost ? text : '');
+  el.replaceChildren(h('span', { class: 'real' }, text), h('span', { class: 'ink', 'aria-hidden': 'true' }, a, m, b));
+  el.classList.add('inked');
+  return { el, text, set(i, j) { a.data = text.slice(0, i); m.textContent = text.slice(i, j); b.textContent = text.slice(j); } };
+}
+function inkOff(el) {
+  const k = el.querySelector(':scope > .ink');
+  if (k) k.remove();
+  el.classList.remove('inked');
+}
+// Whole letters only: a Tamil vowel sign or a Chinese character is never cut in half. Without Segmenter, whole words.
+function letters(text) {
+  if (window.Intl && Intl.Segmenter) return Array.from(new Intl.Segmenter(HTML_LANG[S.lang], { granularity: 'grapheme' }).segment(text), s => s.segment);
+  return text.split(/(?<=\s)/);
+}
+let typing = null, lineFor = null, lineLang = '';
+function typeLine(el) {
+  const ink = inkOn(el, true), parts = letters(ink.text), ends = [];
+  let n = 0;
+  for (const p of parts) ends.push(n += p.length);
+  const dur = Math.min(900, parts.length * 30), t0 = performance.now();
+  let shown = 0, lastBlip = -1e9;
+  const job = typing = { done() { if (typing === job) typing = null; inkOff(el); } };
+  const step = now => {
+    if (typing !== job) return;
+    // a frame's timestamp can be a little before t0
+    const k = Math.max(1, Math.min(parts.length, Math.floor((now - t0) / dur * parts.length) + 1));
+    for (; shown < k; shown++) {
+      // one soft blip per word (every second character in Chinese), never closer than 70 ms
+      const word = /\S/.test(parts[shown]) && (shown === 0 || /\s/.test(parts[shown - 1]) || (S.lang === 'zh' && shown % 2 === 0));
+      if (word && now - lastBlip > 70) { lastBlip = now; blip(shown); }
+    }
+    ink.set(ends[k - 1], ends[k - 1]);
+    if (k >= parts.length) return job.done();
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  setTimeout(job.done, dur + 400); // a hidden or busy tab must still end with the whole text showing
+}
+const finishTyping = () => { if (typing) typing.done(); };
+
+/* Soft blips: low-to-mid notes (330-392 Hz, where age-related hearing loss bites least), 70 ms each with no
+   click at the start, quiet, and only while the question types, so never more than about a second per screen.
+   The browser allows sound only after the first tap, so the very first screen types in silence. */
+let actx = null;
+function audioOn() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!actx && AC) try { actx = new AC(); } catch (_) { actx = null; }
+  if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
+}
+const BLIP_HZ = [349, 392, 330, 370];
+function blip(i) {
+  if (snd !== 'blips' || mic || !actx || actx.state !== 'running') return; // with the mic on, the page must not hear itself
+  const t0 = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'triangle';
+  o.frequency.value = BLIP_HZ[i % BLIP_HZ.length];
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(0.12, t0 + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
+  o.connect(g); g.connect(actx.destination);
+  o.start(t0); o.stop(t0 + 0.08);
+}
+['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { audioOn(); finishTyping(); }, { capture: true, passive: true }));
+
+/* Read aloud: the whole text is on screen from the start and the voice reads it. Where the voice reports each word
+   (local Windows voices do; Google's online voices do not) that word is marked as it is said. Without those reports
+   nothing is marked: a guessed mark that drifts from the voice would be worse than none. */
+let marks = [];
+function clearMarks() { for (const m of marks) inkOff(m.ink.el); marks = []; }
+function readScreen() {
+  const main = document.querySelector('#app main');
+  const mine = [];
+  let text = '';
+  for (const el of main.querySelectorAll('.bubble h1, .bubble .hint, .receipt h1, .visit, .give, .prep h2, .prep p, .note > span, p.alert')) {
+    if (el.closest('[hidden]') || !el.textContent.trim()) continue;
+    if (el.matches('.bubble h1, .bubble .hint')) mine.push({ ink: inkOn(el, false), from: text.length });
+    text += el.textContent.trim() + (/[.?!。？！]$/.test(el.textContent.trim()) ? ' ' : '. ');
+  }
+  const said = speak(text, true, (ci, cl) => {
+    if (marks !== mine) return;
+    for (const m of mine) {
+      const i = ci - m.from, len = m.ink.text.length;
+      if (i >= 0 && i < len) m.ink.set(i, i + (cl || (/^\S+/.exec(m.ink.text.slice(i)) || [''])[0].length));
+      else m.ink.set(len, len);
+    }
+  });
+  marks = mine;
+  if (!said) clearMarks();
+}
+function voiceFor(lang) {
+  const tts = window.speechSynthesis, p = TTS_LANG[lang];
+  if (!tts || !p) return null;
+  const fits = tts.getVoices().filter(v => v.lang.toLowerCase().split(/[-_]/)[0] === p);
+  return fits.find(v => v.localService) || fits[0] || null;
+}
+/* One dialog for sound and moving words. Choosing is a tap, so the browser lets the page speak straight after. */
+function askSound() {
+  const v = !!voiceFor(S.lang);
+  const set = fn => () => { fn(); lineFor = null; hideModal(); show(); };
+  showModal('sound', t('snd_title'), v ? '' : t('snd_novoice', { lang: LANG_NAME[S.lang] }), [
+    { opt: 'snd_blips', label: t('snd_blips'), pressed: snd === 'blips', fn: set(() => { snd = 'blips'; }) },
+    { opt: 'snd_voice', label: t('snd_voice'), pressed: snd === 'voice', disabled: !v, fn: set(() => { snd = 'voice'; }) },
+    { opt: 'snd_off', label: t('snd_off'), pressed: snd === 'off', fn: set(() => { snd = 'off'; }) },
+    { opt: 'still', label: t('still_btn'), pressed: still, fn: set(() => { still = !still; }) }]);
+}
+
 /* Language can change at any step; the answers stay. */
 function askLang() {
   showModal('lang', t('lang_label'), '', allowed.map(l => ({ opt: 'lang_' + l, label: LANG_NAME[l], fn: () => {
@@ -769,13 +922,13 @@ function listen() {
   try { r.start(); } catch (_) { micOff(); voiceMsg(t('v_blocked')); }
 }
 
-/* Reading aloud. Without a voice for the language the text on screen is all there is. The mic waits meanwhile. */
-function speak(text, holds = true) {
-  const tts = window.speechSynthesis, p = TTS_LANG[S.lang];
-  if (!tts || !p) return;
-  const fits = tts.getVoices().filter(v => v.lang.toLowerCase().split(/[-_]/)[0] === p);
-  const voice = fits.find(v => v.localService) || fits[0];
-  if (!voice) return;
+/* Reading aloud, only in a voice for the language: never Malay or Tamil in an English voice. Without one the text on
+   screen is all there is. "No sound" silences the page, except replies to the microphone the patient switched on.
+   The mic waits meanwhile, and the idle countdown stands still while it speaks. Returns whether it is speaking. */
+function speak(text, holds = true, onWord) {
+  if (snd === 'off' && !mic) return false;
+  const tts = window.speechSynthesis, voice = voiceFor(S.lang);
+  if (!voice) return false;
   stopSpeaking();
   const mine = ++utterance;
   speaking = true;
@@ -784,12 +937,16 @@ function speak(text, holds = true) {
   syncIdle();
   const u = new SpeechSynthesisUtterance(text);
   u.voice = voice; u.lang = voice.lang;
+  u.rate = 0.9; // ASSUMPTION: a little slower than the voice's own pace; to test with older volunteers
+  if (onWord) u.onboundary = ev => { if (mine === utterance && ev.name === 'word') onWord(ev.charIndex, ev.charLength); };
   const over = () => { if (mine === utterance) { stopSpeaking(); listen(); } };
-  u.onend = over; u.onerror = over;
-  speakTimer = setTimeout(over, 4000 + text.length * 150); // some browsers never report the end
+  u.onend = over; u.onerror = over; // "not-allowed" before the first tap lands here too
+  speakTimer = setTimeout(over, 4000 + text.length * 160); // some browsers never report the end, or never start
   tts.speak(u);
+  return true;
 }
 function stopSpeaking() {
+  clearMarks();
   if (!speaking) return;
   utterance++;
   speaking = false;
@@ -802,7 +959,7 @@ function stopSpeaking() {
 function screenText() {
   const r = root(), parts = [];
   for (const el of r.querySelectorAll('h1, h2, .visit, .give, .kicker, .prep p, #md, .rows dt, .rows dd, .note:not(#reply), #reply p, .placard, [data-opt]')) {
-    if (!el.disabled) parts.push(el.textContent.replace(/[.\s]+$/, ''));
+    if (!el.disabled) parts.push((el.querySelector(':scope > .real') || el).textContent.replace(/[.\s]+$/, ''));
   }
   if (!modalOpen() && setStep) parts.push(r.querySelector('.num').value, t('v_say_number'));
   return parts.join('. ');
