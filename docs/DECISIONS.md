@@ -21,7 +21,7 @@ PenReturn is a counter-side data and safety layer that could support an existing
 | Words | Patients never see RM or the word "waste", including in the instruction sheets. The word "savings" appears nowhere: returned medicine is never reissued, so nothing is saved. | The brief. |
 | Design system | One token file (`/tokens.css`): one palette, Atkinson Hyperlegible bundled locally (OFL licence in `src/frontend/patient/fonts/`), one die-cut header edge. Patient: whiteboard dots, sticker cards, the mascot. Staff: the same tokens, flat, no mascot. | The brief. |
 | Fonts for zh and ta | Atkinson covers Latin only. Chinese falls back to Microsoft YaHei or Noto Sans SC, Tamil to Nirmala UI or Noto Sans Tamil. Both get larger text (24 px) and line height 1.6. | These fonts ship with Windows; bundling Noto would add several MB. |
-| Mascot | "Kapi", a capped pen with a face, drawn in inline SVG. Three still poses: hello (start), pointing (needle card), done (ticket). Decoration only: hidden from screen readers, never animated. | The evidence that mascots help usability is weak, so it stays small and last. No art asset was needed. |
+| Look and mascot | A calm paper comic, in the spirit of papercraft games: sky-blue paper, answer cards as paper cutouts with an ink line and a paper shadow, one comic panel per step where the mascot asks the question in a speech bubble (the bubble holds the page heading), halftone shading in one corner, a taped note for the needle card and a stamped ticket number. Tilt is kept under 1 degree and only on the paper, never on text. The mascot is Kenya, the PenReturn team's rhinoceros hornbill (from the Ystan35/repopo design mocks), redrawn here as flat SVG paper cutouts with five still poses: idle, wave, point, think, cheer. One pop-up entrance per screen, off under reduced motion; nothing loops. Hidden from screen readers; no screen depends on it. Staff screens use the same ink and paper but stay flat: no mascot, no tilt, no halftone. | The brief asked for a comic, papercraft feel that still fits a calm counter for older users. |
 | Icons | Line icons in SVG. The one emoji (the warning sign in the chatbot) was replaced. | The brief. |
 
 ## Assumptions (to replace with real answers)
@@ -48,7 +48,7 @@ PenReturn is a counter-side data and safety layer that could support an existing
 - Is 90 s enough between steps? Do they understand the warning and find "I need more time"?
 - Can they read the ticket number from their normal distance, and do they know what to do with it?
 - On the real screen: are the cards big enough and far enough apart for their fingers?
-- Does the mascot help, distract, or go unnoticed?
+- Does Kenya help, distract, or go unnoticed? Does the speech bubble make it clearer who is asking?
 - With a native speaker: do the BM, Chinese and Tamil texts read naturally?
 
 ## Cut, or left for the roadmap
@@ -57,7 +57,8 @@ PenReturn is a counter-side data and safety layer that could support an existing
 - **"Your number was shown to the pharmacist" after a reset.** Cut: showing it on the start screen would tell the next person that the previous one returned pens.
 - **A visible countdown number** on the warning. Cut: the spoken and written warning is simpler.
 - **Swing window redesign.** Not touched; the hackathon requires the HTML/CSS/JS screens. The instruction sheets it shares did change.
-- **Mascot in more poses or animated.** Cut by design.
+- **Mascot animation beyond the single pop-up entrance.** Cut by design.
+- **Kenya's original raster art.** Not shipped: it is marked reference only in the source repo, so the poses were redrawn as SVG.
 
 ## Sources checked (6 Dec 2026)
 

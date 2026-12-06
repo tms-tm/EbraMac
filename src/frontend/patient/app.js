@@ -10,6 +10,12 @@ const HTML_LANG = { en: 'en', bm: 'ms', zh: 'zh-CN', ta: 'ta' };
 const TXT = {
   lang_label: ['Language', 'Bahasa', '语言', 'மொழி'],
   start_title: ['Return your pens', 'Pulangkan pen anda', '归还您的注射笔', 'உங்கள் பேனாக்களைத் திருப்பித் தாருங்கள்'],
+  start_hint: [
+    'I will ask one question at a time. You do not need your name or IC number.',
+    'Saya akan tanya satu soalan pada satu masa. Anda tidak perlu nama atau nombor kad pengenalan.',
+    '我会一次只问一个问题。您不需要提供姓名或身份证号码。',
+    'ஒரு நேரத்தில் ஒரு கேள்வி மட்டும் கேட்பேன். உங்கள் பெயர் அல்லது அடையாள அட்டை எண் தேவையில்லை.'
+  ],
   start_btn: ['Return pens', 'Pulangkan pen', '归还注射笔', 'பேனாக்களைத் திருப்பித் தருக'],
   staff_btn: ['Staff login', 'Log masuk kakitangan', '员工登录', 'பணியாளர் உள்நுழைவு'],
   mode_title: ['What are you returning?', 'Apa yang anda ingin pulangkan?', '您要归还什么？', 'எதைத் திருப்பித் தருகிறீர்கள்?'],
@@ -229,20 +235,33 @@ const ICON = {
   info: '<circle cx="32" cy="32" r="26" stroke-width="5"/><path d="M32 29v17M32 19v1" stroke-width="6"/>',
   lang: '<circle cx="32" cy="32" r="26" stroke-width="4.5"/><path d="M6 32h52M32 6c-10 12-10 40 0 52M32 6c10 12 10 40 0 52" stroke-width="4"/>'
 };
-/* The mascot, "Kapi": a capped pen with a face. A few still poses on a few screens; decoration only (aria-hidden),
-   never animated, and no screen depends on it. */
-const POSE = { start: 'hello', mode: 'point', success: 'done' };
-const ARMS = {
-  hello: '<path class="m-line" d="M86 64q16-4 18-26"/><path class="m-line" d="M34 68q-10 8-10 22"/>',
-  point: '<path class="m-line" d="M34 64H10"/><circle class="m-hand" cx="9" cy="64" r="5"/><path class="m-line" d="M86 68q10 8 10 22"/>',
-  done: '<path class="m-line" d="M34 68q-10 8-10 22"/><path class="m-line" d="M86 68q10 8 10 22"/><circle class="m-badge" cx="96" cy="96" r="17"/><path class="m-tick" d="M88 96l6 6 11-12"/>'
+/* The mascot, Kenya: a rhinoceros hornbill in a teal bandana (after the PenReturn team's Kenya, redrawn here as
+   flat paper cutouts). Faces right, towards the speech bubble. Still poses only; aria-hidden; no screen depends on it. */
+const POSE = { start: 'wave', mode: 'point', needle: 'point', count: 'idle', state: 'think', year: 'think', month: 'think',
+  reason: 'idle', more: 'idle', loose: 'idle', summary: 'point', success: 'cheer', fail: 'think', chat: 'think' };
+const KB = 'class="k-dark"', KY = 'class="k-yel"';
+const WING = {
+  rest: '<path ' + KB + ' d="M40 104C28 128 36 156 58 162C60 140 58 118 52 102Z"/><path class="k-band" d="M37 136l20 4"/>',
+  wave: '<path ' + KB + ' d="M46 102C22 94 10 66 20 50C34 58 48 80 58 100Z"/><path class="k-band" d="M22 62l14 8"/>',
+  point: '<path ' + KB + ' d="M66 112C92 102 124 96 150 104C132 116 102 124 70 128Z"/><path class="k-band" d="M118 104l4 14"/>',
+  think: '<path ' + KB + ' d="M58 124C74 114 94 98 102 86C110 94 98 116 74 132Z"/><circle class="k-cloud" cx="134" cy="34" r="5"/><circle class="k-cloud" cx="148" cy="18" r="8"/>',
+  cheer: '<path ' + KB + ' d="M46 102C24 82 16 52 26 36C40 48 50 74 58 98Z"/><path ' + KB + ' d="M110 100C132 82 142 54 136 38C122 50 112 74 104 98Z"/>'
 };
 function mascot(pose) {
+  const glad = pose === 'cheer';
   const tpl = document.createElement('template');
-  tpl.innerHTML = '<svg class="mascot" viewBox="0 0 120 120" aria-hidden="true" focusable="false">' +
-    '<rect class="m-cap" x="40" y="10" width="40" height="26" rx="10"/><rect class="m-body" x="34" y="30" width="52" height="80" rx="22"/>' +
-    '<rect class="m-face" x="42" y="44" width="36" height="30" rx="12"/><circle class="m-eye" cx="53" cy="57" r="3.6"/><circle class="m-eye" cx="67" cy="57" r="3.6"/>' +
-    '<path class="m-smile" d="M53 65q7 6 14 0"/>' + ARMS[pose] + '</svg>';
+  tpl.innerHTML = '<svg class="kenya" viewBox="0 0 160 190" aria-hidden="true" focusable="false">' +
+    '<path ' + KB + ' d="M108 156L150 170L138 180L102 170Z"/><path class="k-band" d="M124 162l-6 12"/>' +
+    '<rect class="k-foot" x="64" y="168" width="16" height="12" rx="5"/><rect class="k-foot" x="88" y="168" width="16" height="12" rx="5"/>' +
+    '<ellipse ' + KB + ' cx="80" cy="122" rx="42" ry="52"/><ellipse class="k-white" cx="88" cy="132" rx="26" ry="38"/>' +
+    (pose === 'point' || pose === 'think' ? '' : WING.rest) +
+    '<circle ' + KB + ' cx="84" cy="64" r="30"/><ellipse class="k-white" cx="94" cy="68" rx="18" ry="20"/>' +
+    '<path ' + KY + ' d="M104 64C118 54 142 56 154 78C140 72 124 74 108 80Z"/><path class="k-yel2" d="M108 80C124 76 140 76 152 82C138 88 122 90 106 86Z"/>' +
+    '<path ' + KY + ' d="M74 42C76 26 100 22 120 30C138 36 150 50 152 64C140 56 124 52 108 56C94 58 78 54 74 42Z"/>' +
+    (glad ? '<path class="k-ink" d="M95 62q5-6 10 0"/>' : '<circle class="k-eye" cx="100" cy="62" r="5"/><circle class="k-white0" cx="102" cy="60" r="1.7"/>') +
+    '<ellipse class="k-blush" cx="102" cy="74" rx="5" ry="3"/>' +
+    '<path class="k-scarf" d="M60 88Q86 100 112 86L110 98Q86 110 62 100Z"/><path class="k-scarf" d="M90 98L80 116L100 110Z"/>' +
+    (pose === 'rest' || pose === 'idle' ? '' : WING[pose]) + '</svg>';
   return tpl.content.firstChild;
 }
 function icon(name, size) {
@@ -286,7 +305,7 @@ function takeErr() { const m = S.err; S.err = ''; return m ? h('p', { class: 'al
 
 view.start = () => {
   const c = [
-    h1(t('start_title')),
+    h1(t('start_title')), h('p', { class: 'hint' }, t('start_hint')),
     h('button', { type: 'button', class: 'btn primary big', 'data-opt': 'start', onclick: () => go('mode') }, t('start_btn')),
     chatLangs.includes(S.lang) && h('button', { type: 'button', class: 'btn big second', 'data-opt': 'ask', onclick: openChat }, t('ask_btn'))
   ];
@@ -467,7 +486,7 @@ view.summary = () => {
 
 /* The anonymous ticket: only the day's number, the date and what to do. Nothing about the pens is repeated here. */
 view.success = () => [
-  h('div', { class: 'ticket' }, h('section', { class: 'receipt', 'aria-labelledby': 'tk' },
+  h('div', { class: 'ticket' }, mascot('cheer'), h('section', { class: 'receipt', 'aria-labelledby': 'tk' },
     h('p', { class: 'r-head' }, t('receipt_head') + ', ' + new Date().toLocaleDateString(HTML_LANG[S.lang], { day: 'numeric', month: 'long', year: 'numeric' })),
     h('h1', { id: 'tk', tabindex: '-1' }, t('done_title')),
     h('p', { class: 'visit' }, S.visitNo),
@@ -543,7 +562,8 @@ function show(keepIdle) {
   const canAsk = chatLangs.includes(S.lang) && !['start', 'chat', 'success', 'fail'].includes(e.n);
   const band = h('header', { class: 'band' }, h('div', { class: 'band-in' }, h('p', { class: 'brand' }, 'PenReturn'),
     canAsk && h('button', { type: 'button', class: 'btn ask', onclick: openChat }, t('ask_btn'))));
-  const main = h('main', { class: POSE[e.n] ? 'wrap has-mascot' : 'wrap' }, POSE[e.n] && mascot(POSE[e.n]), micHere() && voiceBox(), view[e.n](e));
+  const main = h('main', { class: 'wrap' }, micHere() && voiceBox(), view[e.n](e));
+  if (POSE[e.n] && e.n !== 'success') main.prepend(scene(main, POSE[e.n], e.n === 'start'));
   document.getElementById('app').replaceChildren(band, main);
   const bar = document.getElementById('bar');
   bar.replaceChildren();
@@ -597,6 +617,15 @@ function askRemove(i) {
       if (S.groups.length === 0) S.needleOnly = true; // only needles remain
       go('summary');
     } }]);
+}
+/* The comic panel: Kenya beside a speech bubble holding the step's kicker, question (the h1) and its hint. */
+function scene(main, pose, big) {
+  const q = main.querySelector('h1'), bubble = h('div', { class: 'bubble' });
+  const before = q.previousElementSibling, after = q.nextElementSibling;
+  if (before && before.classList.contains('kicker')) bubble.append(before);
+  bubble.append(q);
+  if (after && after.classList.contains('hint')) bubble.append(after);
+  return h('section', { class: big ? 'scene big' : 'scene' }, mascot(pose), bubble);
 }
 /* Language can change at any step; the answers stay. */
 function askLang() {
