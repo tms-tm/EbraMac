@@ -3343,6 +3343,55 @@ public class SystemVerificationTest {
             rmTree(dir38);
         }
 
+        // SCENARIO 39: MANAGER IMPACT FIGURES (sample data copy; every pen in exactly one line)
+        System.out.println("\n[TEST SCENARIO 39] Impact lines add up to the pen total, manager only, demo flag...");
+        File dir39 = null;
+        PatientServer srv39 = null;
+        try {
+            dir39 = java.nio.file.Files.createTempDirectory("penreturn-impact").toFile();
+            String[] names = {"users.txt", "containers.txt", "returns.txt", "pickups.txt", "incidents.txt", "ai_log.txt"};
+            for (int i = 0; i < names.length; i++)
+                java.nio.file.Files.copy(new File("data", names[i]).toPath(), new File(dir39, names[i]).toPath());
+            java.nio.file.Files.copy(new File("config.example.txt").toPath(), new File(dir39, "config.txt").toPath());
+            PenReturnApp app = new PenReturnApp(new FileManager(dir39.getAbsolutePath()));
+            check(app.isDemoData(), "config.example.txt marks the sample data as made up");
+            java.time.LocalDate now = java.time.LocalDate.of(2026, 12, 4);
+            String[] months = {"2026-10", "2026-11"};
+            for (int m = 0; m < months.length; m++) {
+                int[] im = app.monthlyReport(MG, months[m], now).impact();
+                int sum = 0, pens = 0;
+                for (int i = 0; i < im.length - 1; i++) { check(im[i] >= 0, "no negative line"); sum += im[i]; }
+                for (int i = 0; i < app.getReturnCount(); i++) {
+                    ReturnRecord r = app.getReturns()[i];
+                    if (!r.isVoided() && r.getDate().startsWith(months[m] + "-")) pens += r.getPenBodyCount();
+                }
+                check(sum == im[im.length - 1] && sum == pens, months[m] + ": lines " + sum + ", total " + im[im.length - 1] + ", records " + pens);
+                check(pens > 0, months[m] + " has pens");
+            }
+            srv39 = new PatientServer(app, 0);
+            srv39.start();
+            java.net.http.HttpClient c = java.net.http.HttpClient.newHttpClient();
+            int port = srv39.getPort();
+            String body = "{\"month\":\"2026-11\"}";
+            check(api(c, port, "reports/impact", null, body).startsWith("401"), "no token");
+            String ph = tokenOf(api(c, port, "login", null, "{\"staffId\":\"S101\",\"pin\":\"1234\"}"));
+            check(api(c, port, "reports/impact", ph, body).startsWith("403"), "pharmacist refused");
+            String login = api(c, port, "login", null, "{\"staffId\":\"M201\",\"pin\":\"5678\"}");
+            check(login.contains("\"demo\":true"), "login says demo: " + login);
+            String got = api(c, port, "reports/impact", tokenOf(login), body);
+            check(got.startsWith("200") && got.contains("\"demo\":true") && got.contains("\"costPerPen\":\"18.50\"")
+                    && got.contains("\"id\":\"CLINICIAN\"") && !got.contains("S101") && !got.contains("staffId"), "over HTTP: " + got);
+            System.out.println("  --> [PASS] Impact: lines reconcile for both sample months, manager only, branch totals only.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 39 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            if (srv39 != null) srv39.stop();
+            rmTree(dir39);
+        }
+
         System.out.println("\n================================================================================");
         System.out.printf("VERIFICATION SUMMARY: %d PASSED, %d FAILED\n", passed, failed);
         System.out.println("================================================================================");

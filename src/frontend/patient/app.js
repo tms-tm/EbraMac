@@ -10,6 +10,12 @@ const HTML_LANG = { en: 'en', bm: 'ms', zh: 'zh-CN', ta: 'ta' };
 const TXT = {
   lang_label: ['Language', 'Bahasa', '语言', 'மொழி'],
   start_title: ['Return your pens', 'Pulangkan pen anda', '归还您的注射笔', 'உங்கள் பேனாக்களைத் திருப்பித் தாருங்கள்'],
+  start_hint: [
+    'I will ask one question at a time. You do not need your name or IC number.',
+    'Saya akan tanya satu soalan pada satu masa. Anda tidak perlu nama atau nombor kad pengenalan.',
+    '我会一次只问一个问题。您不需要提供姓名或身份证号码。',
+    'ஒரு நேரத்தில் ஒரு கேள்வி மட்டும் கேட்பேன். உங்கள் பெயர் அல்லது அடையாள அட்டை எண் தேவையில்லை.'
+  ],
   start_btn: ['Return pens', 'Pulangkan pen', '归还注射笔', 'பேனாக்களைத் திருப்பித் தருக'],
   staff_btn: ['Staff login', 'Log masuk kakitangan', '员工登录', 'பணியாளர் உள்நுழைவு'],
   mode_title: ['What are you returning?', 'Apa yang anda ingin pulangkan?', '您要归还什么？', 'எதைத் திருப்பித் தருகிறீர்கள்?'],
@@ -54,7 +60,7 @@ const TXT = {
   more_no: ["No, that's all", 'Tidak, itu sahaja', '不，就这些', 'இல்லை, அவ்வளவுதான்'],
   loose_q: ['How many loose needles do you have?', 'Berapa banyak jarum longgar yang anda ada?', '您有几根单独的针头？', 'தனியான ஊசிகள் எத்தனை உள்ளன?'],
   loose_q_only: ['How many needles do you have?', 'Berapa banyak jarum yang anda ada?', '您有几根针头？', 'உங்களிடம் எத்தனை ஊசிகள் உள்ளன?'],
-  loose_hint: ['A rough count is fine. Put needles in a hard container.', 'Anggaran pun boleh. Simpan jarum dalam bekas keras.', '大概数一下即可。请把针头放在硬容器里。', 'தோராயமாகக் கூறினாலும் போதும். ஊசிகளைக் கடினமான பெட்டியில் வையுங்கள்.'],
+  loose_hint: ['A rough count is fine. Keep needles in a closed hard container and tell the pharmacist.', 'Anggaran pun boleh. Simpan jarum dalam bekas keras yang bertutup dan beritahu ahli farmasi.', '大概数一下即可。请把针头放在有盖的硬容器里，并告诉药剂师。', 'தோராயமாகக் கூறினாலும் போதும். ஊசிகளை மூடிய கடினமான பெட்டியில் வைத்து, மருந்தாளரிடம் சொல்லுங்கள்.'],
   summary_title: ['Check your answers', 'Semak jawapan anda', '请核对您的答案', 'உங்கள் பதில்களைச் சரிபார்க்கவும்'],
   pens_n: ['Pens: {n}', 'Pen: {n}', '笔：{n} 支', 'பேனாக்கள்: {n}'],
   lbl_needle: ['Needle attached', 'Jarum dipasang', '装有针头', 'ஊசி பொருத்தப்பட்டது'],
@@ -74,14 +80,9 @@ const TXT = {
     '请把副作用告诉药剂师。不要自行停药或更改药物。请咨询开药的医生。',
     'பக்கவிளைவுகளைப் பற்றி மருந்தாளரிடம் சொல்லுங்கள். நீங்களாகவே மருந்தை நிறுத்தவோ மாற்றவோ வேண்டாம். உங்களுக்கு மருந்து எழுதிய மருத்துவரிடம் கேளுங்கள்.'
   ],
-  guidance: [
-    'Keep needles in a hard container. Give everything to the pharmacist.',
-    'Simpan jarum dalam bekas keras. Serahkan semuanya kepada ahli farmasi.',
-    '请把针头放在硬容器里，并把所有东西交给药剂师。',
-    'ஊசிகளைக் கடினமான பெட்டியில் வையுங்கள். எல்லாவற்றையும் மருந்தாளரிடம் கொடுங்கள்.'
-  ],
-  done_title: ['Your visit number', 'Nombor lawatan anda', '您的就诊号码', 'உங்கள் வருகை எண்'],
-  done_give: ['Please give this number to the pharmacist', 'Sila berikan nombor ini kepada ahli farmasi', '请把这个号码交给药剂师', 'இந்த எண்ணை மருந்தாளரிடம் கொடுங்கள்'],
+  guidance: ['Do not put needles in the pen box. If you brought needles, tell the pharmacist.', 'Jangan masukkan jarum ke dalam kotak pen. Jika anda membawa jarum, beritahu ahli farmasi.', '请不要把针头放进注射笔回收箱。如果您带了针头，请告诉药剂师。', 'ஊசிகளைப் பேனா பெட்டியில் போடாதீர்கள். ஊசிகளைக் கொண்டு வந்திருந்தால், மருந்தாளரிடம் சொல்லுங்கள்.'],
+  done_title: ['Your number', 'Nombor anda', '您的号码', 'உங்கள் எண்'],
+  done_give: ['Show this number to the pharmacist.', 'Tunjukkan nombor ini kepada ahli farmasi.', '请把这个号码给药剂师看。', 'இந்த எண்ணை மருந்தாளரிடம் காட்டுங்கள்.'],
   done_btn: ['Done', 'Selesai', '完成', 'முடிந்தது'],
   remove: ['Remove', 'Buang', '删除', 'நீக்கு'],
   remove_title: ['Remove these pens?', 'Buang pen ini?', '删除这些笔？', 'இந்தப் பேனாக்களை நீக்கவா?'],
@@ -95,8 +96,67 @@ const TXT = {
   confirm_yes: ['Yes, start over', 'Ya, mula semula', '是，重新开始', 'ஆம், மீண்டும் தொடங்கு'],
   confirm_no: ['No, go back', 'Tidak, kembali', '否，返回', 'இல்லை, திரும்பு'],
   idle_title: ['Are you still there?', 'Adakah anda masih di situ?', '您还在吗？', 'நீங்கள் இன்னும் இருக்கிறீர்களா?'],
-  idle_text: ['This screen will go back to the start soon.', 'Skrin ini akan kembali ke permulaan tidak lama lagi.', '本屏幕即将返回开始页面。', 'இந்தத் திரை விரைவில் தொடக்கத்திற்குத் திரும்பும்.'],
-  idle_cont: ['Continue', 'Teruskan', '继续', 'தொடர்க'],
+  idle_text: ['For privacy, this screen will clear soon.', 'Untuk privasi, skrin ini akan dikosongkan tidak lama lagi.', '为保护隐私，本屏幕即将清除。', 'தனியுரிமைக்காக, இந்தத் திரை விரைவில் அழிக்கப்படும்.'],
+  idle_cont: ['I need more time', 'Saya perlukan masa lagi', '我需要更多时间', 'எனக்கு இன்னும் நேரம் வேண்டும்'],
+  prep_title: ['First, take the needle off', 'Mula-mula, tanggalkan jarum', '请先取下针头', 'முதலில் ஊசியைக் கழற்றுங்கள்'],
+  prep_text: [
+    'Unscrew the needle at home and put it in your sharps container. Bring the pen without the needle.',
+    'Pusing dan tanggalkan jarum di rumah, kemudian masukkan ke dalam bekas benda tajam anda. Bawa pen tanpa jarum.',
+    '请在家里拧下针头，放进您的利器盒。只带回不带针头的注射笔。',
+    'வீட்டிலேயே ஊசியைத் திருகிக் கழற்றி, கூர்மையான பொருள் பெட்டியில் போடுங்கள். ஊசி இல்லாமல் பேனாவைக் கொண்டு வாருங்கள்.'
+  ],
+  prep_except: [
+    'Needle still on? That is OK. Keep the cap on and show the pen to the pharmacist.',
+    'Jarum masih ada? Tidak mengapa. Biarkan penutup dipasang dan tunjukkan pen kepada ahli farmasi.',
+    '针头还在笔上？没关系。请盖好针帽，把笔拿给药剂师看。',
+    'ஊசி இன்னும் உள்ளதா? பரவாயில்லை. மூடியைப் போட்டு வைத்து, பேனாவை மருந்தாளரிடம் காட்டுங்கள்.'
+  ],
+  needle_hint: [
+    'Best is no needle. If one is still on, choose Yes.',
+    'Terbaik tanpa jarum. Jika masih ada, pilih Ya.',
+    '最好不带针头。如果还在笔上，请选“是”。',
+    'ஊசி இல்லாமல் இருப்பது சிறந்தது. இன்னும் இருந்தால், ஆம் என்பதைத் தேர்ந்தெடுங்கள்.'
+  ],
+  attached_note: [
+    'Some pens still have a needle. Keep the cap on. Do not put them in the return box. Show them to the pharmacist.',
+    'Sesetengah pen masih ada jarum. Biarkan penutup dipasang. Jangan masukkan ke dalam kotak pemulangan. Tunjukkan kepada ahli farmasi.',
+    '有些笔还装着针头。请盖好针帽，不要放进回收箱，拿给药剂师看。',
+    'சில பேனாக்களில் இன்னும் ஊசி உள்ளது. மூடியைப் போட்டு வையுங்கள். திருப்பித் தரும் பெட்டியில் போடாதீர்கள். மருந்தாளரிடம் காட்டுங்கள்.'
+  ],
+  receipt_head: ['PenReturn ticket', 'Tiket PenReturn', 'PenReturn 号码单', 'PenReturn சீட்டு'],
+  receipt_note: [
+    'No name or IC number is kept with this ticket.',
+    'Tiada nama atau nombor kad pengenalan disimpan bersama tiket ini.',
+    '此号码单不保存姓名或身份证号码。',
+    'இந்தச் சீட்டுடன் பெயரோ அடையாள அட்டை எண்ணோ சேமிக்கப்படுவதில்லை.'
+  ],
+  idle_text_done: [
+    'Has the pharmacist seen your number? For privacy, this screen will clear soon.',
+    'Sudahkah ahli farmasi melihat nombor anda? Untuk privasi, skrin ini akan dikosongkan tidak lama lagi.',
+    '药剂师看到您的号码了吗？为保护隐私，本屏幕即将清除。',
+    'மருந்தாளர் உங்கள் எண்ணைப் பார்த்தாரா? தனியுரிமைக்காக, இந்தத் திரை விரைவில் அழிக்கப்படும்.'
+  ],
+  idle_clear: ['Clear the screen now', 'Kosongkan skrin sekarang', '立即清除屏幕', 'இப்போதே திரையை அழி'],
+  step_n: ['Step {n} of 4', 'Langkah {n} daripada 4', '第 {n} 步，共 4 步', 'படி {n} / 4'],
+  st_pens: ['Your pens', 'Pen anda', '您的注射笔', 'உங்கள் பேனாக்கள்'],
+  st_needles: ['Needles', 'Jarum', '针头', 'ஊசிகள்'],
+  st_check: ['Check', 'Semak', '核对', 'சரிபார்ப்பு'],
+  st_number: ['Your number', 'Nombor anda', '您的号码', 'உங்கள் எண்'],
+  snd_btn: ['Sound', 'Bunyi', '声音', 'ஒலி'],
+  snd_title: ['Sound and words', 'Bunyi dan perkataan', '声音和文字', 'ஒலியும் சொற்களும்'],
+  snd_blips: ['Soft sounds', 'Bunyi lembut', '轻柔提示音', 'மென்மையான ஒலிகள்'],
+  snd_voice: ['Read questions aloud', 'Bacakan soalan dengan kuat', '朗读问题', 'கேள்விகளைப் படித்துக் காட்டு'],
+  snd_off: ['No sound', 'Tiada bunyi', '无声音', 'ஒலி இல்லை'],
+  snd_blips_s: ['soft', 'lembut', '轻柔', 'மென்மை'],
+  snd_voice_s: ['read aloud', 'baca kuat', '朗读', 'படித்தல்'],
+  snd_off_s: ['off', 'tutup', '关', 'இல்லை'],
+  still_btn: ['Show all words at once', 'Tunjuk semua perkataan serentak', '一次显示全部文字', 'எல்லாச் சொற்களையும் ஒரே நேரத்தில் காட்டு'],
+  snd_novoice: [
+    'This computer cannot read {lang} aloud. The words stay on the screen.',
+    'Komputer ini tidak dapat membaca {lang} dengan kuat. Perkataan kekal pada skrin.',
+    '这台电脑无法朗读{lang}。文字会一直显示在屏幕上。',
+    'இந்தக் கணினியால் {lang} மொழியைப் படித்துக் காட்ட முடியாது. சொற்கள் திரையில் இருக்கும்.'
+  ],
   ask_btn: ['Ask a question', 'Tanya soalan', '提问', 'கேள்வி கேளுங்கள்'],
   chat_title: ['Ask a question', 'Tanya soalan', '提问', 'கேள்வி கேளுங்கள்'],
   chat_hint: [
@@ -141,15 +201,21 @@ const TXT = {
 
 const QS = new URLSearchParams(location.search);
 const secs = (k, d) => (+QS.get(k) > 0 ? +QS.get(k) : d) * 1000;
-const WARN_MS = secs('warn', 60), RESET_MS = secs('reset', 30), DONE_MS = secs('done', 60);
+// ASSUMPTIONS to test with older volunteers: 90s before the warning, 30s of warning, 120s on the ticket screen.
+const WARN_MS = secs('warn', 90), RESET_MS = secs('reset', 30), DONE_MS = secs('done', 120);
 const MAX_GROUPS = 5;
+/* Sound and words. Every reset goes back to these, so one patient's choice never carries to the next.
+   The counter can change the default: ?sound=off|blips|voice and ?text=still. */
+const SND0 = ['off', 'blips', 'voice'].includes(QS.get('sound')) ? QS.get('sound') : 'blips';
+const STILL0 = QS.get('text') === 'still' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+let snd = SND0, still = STILL0;
 
 let allowed = ['en'];
 let chatLangs = []; // from the server; the chatbot is English and Bahasa Melayu only
 let micLangs = []; // from the server; voice is English and Bahasa Melayu only
 let S, nav;
 let sid = 0; // bumped on every reset so late network replies are ignored
-let doneTimer, idleWarned = false;
+let idleWarned = false;
 
 function fresh(lang) {
   sid++;
@@ -186,6 +252,50 @@ function tick() {
   s.append(p);
   return s;
 }
+/* Line icons (no emoji). Fixed markup written here, never built from data. */
+const ICON = {
+  // a pen with its needle unscrewed and set apart
+  needleoff: '<path d="M8 40l16-16 8 8-16 16H8z" stroke-width="3.5"/><path d="M24 24l6-6 8 8-6 6" stroke-width="3.5"/><path d="M42 14l4-4m2 6l6-6" stroke-width="3.5"/><path d="M40 8l16 16" stroke-width="2.5" stroke-dasharray="3 4"/>',
+  warn: '<path d="M32 8L4 56h56z" stroke-width="5"/><path d="M32 26v14M32 47v1" stroke-width="6"/>',
+  info: '<circle cx="32" cy="32" r="26" stroke-width="5"/><path d="M32 29v17M32 19v1" stroke-width="6"/>',
+  lang: '<circle cx="32" cy="32" r="26" stroke-width="4.5"/><path d="M6 32h52M32 6c-10 12-10 40 0 52M32 6c10 12 10 40 0 52" stroke-width="4"/>',
+  sound: '<path d="M8 24h10l14-12v40L18 40H8z" stroke-width="4.5"/><path d="M42 22c5 6 5 14 0 20M50 14c10 10 10 26 0 36" stroke-width="4.5"/>',
+  mute: '<path d="M8 24h10l14-12v40L18 40H8z" stroke-width="4.5"/><path d="M42 24l16 16M58 24L42 40" stroke-width="4.5"/>'
+};
+/* The mascot, Kenya: a rhinoceros hornbill in a teal bandana (after the PenReturn team's Kenya, redrawn here as
+   flat paper cutouts). Faces right, towards the speech bubble. Still poses only; aria-hidden; no screen depends on it. */
+const POSE = { start: 'wave', mode: 'point', needle: 'point', count: 'idle', state: 'think', year: 'think', month: 'think',
+  reason: 'idle', more: 'idle', loose: 'idle', summary: 'point', success: 'cheer', fail: 'think', chat: 'think' };
+const KB = 'class="k-dark"', KY = 'class="k-yel"';
+const WING = {
+  rest: '<path ' + KB + ' d="M40 104C28 128 36 156 58 162C60 140 58 118 52 102Z"/><path class="k-band" d="M37 136l20 4"/>',
+  wave: '<path ' + KB + ' d="M46 102C22 94 10 66 20 50C34 58 48 80 58 100Z"/><path class="k-band" d="M22 62l14 8"/>',
+  point: '<path ' + KB + ' d="M66 112C92 102 124 96 150 104C132 116 102 124 70 128Z"/><path class="k-band" d="M118 104l4 14"/>',
+  think: '<path ' + KB + ' d="M58 124C74 114 94 98 102 86C110 94 98 116 74 132Z"/><circle class="k-cloud" cx="134" cy="34" r="5"/><circle class="k-cloud" cx="148" cy="18" r="8"/>',
+  cheer: '<path ' + KB + ' d="M46 102C24 82 16 52 26 36C40 48 50 74 58 98Z"/><path ' + KB + ' d="M110 100C132 82 142 54 136 38C122 50 112 74 104 98Z"/>'
+};
+function mascot(pose) {
+  const glad = pose === 'cheer';
+  const tpl = document.createElement('template');
+  tpl.innerHTML = '<svg class="kenya" viewBox="0 0 160 190" aria-hidden="true" focusable="false">' +
+    '<path ' + KB + ' d="M108 156L150 170L138 180L102 170Z"/><path class="k-band" d="M124 162l-6 12"/>' +
+    '<rect class="k-foot" x="64" y="168" width="16" height="12" rx="5"/><rect class="k-foot" x="88" y="168" width="16" height="12" rx="5"/>' +
+    '<ellipse ' + KB + ' cx="80" cy="122" rx="42" ry="52"/><ellipse class="k-white" cx="88" cy="132" rx="26" ry="38"/>' +
+    (pose === 'point' || pose === 'think' ? '' : WING.rest) +
+    '<circle ' + KB + ' cx="84" cy="64" r="30"/><ellipse class="k-white" cx="94" cy="68" rx="18" ry="20"/>' +
+    '<path ' + KY + ' d="M104 64C118 54 142 56 154 78C140 72 124 74 108 80Z"/><path class="k-yel2" d="M108 80C124 76 140 76 152 82C138 88 122 90 106 86Z"/>' +
+    '<path ' + KY + ' d="M74 42C76 26 100 22 120 30C138 36 150 50 152 64C140 56 124 52 108 56C94 58 78 54 74 42Z"/>' +
+    (glad ? '<path class="k-ink" d="M95 62q5-6 10 0"/>' : '<circle class="k-eye" cx="100" cy="62" r="5"/><circle class="k-white0" cx="102" cy="60" r="1.7"/>') +
+    '<ellipse class="k-blush" cx="102" cy="74" rx="5" ry="3"/>' +
+    '<path class="k-scarf" d="M60 88Q86 100 112 86L110 98Q86 110 62 100Z"/><path class="k-scarf" d="M90 98L80 116L100 110Z"/>' +
+    (pose === 'rest' || pose === 'idle' ? '' : WING[pose]) + '</svg>';
+  return tpl.content.firstChild;
+}
+function icon(name, size) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = '<svg class="ico" viewBox="0 0 64 64" width="' + (size || 32) + '" height="' + (size || 32) + '" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">' + ICON[name] + '</svg>';
+  return tpl.content.firstChild;
+}
 // data-opt is the option id the server's voice tables use (SpeechMatcher)
 const choice = (label, selected, onclick, opt) =>
   h('button', { type: 'button', class: 'btn choice', 'aria-pressed': selected ? 'true' : 'false', 'data-opt': opt, onclick }, tick(), h('span', null, label));
@@ -212,17 +322,23 @@ function newGroup() {
   go('needle', S.groups.length);
 }
 function afterGroups() { go(S.looseNeedles === null ? 'loose' : 'summary'); }
-function resetAll() { micOff(); fresh(allowed.includes('en') ? 'en' : allowed[0]); hideModal(); idleWarned = false; show(); }
+function resetAll() { micOff(); snd = SND0; still = STILL0; fresh(allowed.includes('en') ? 'en' : allowed[0]); hideModal(); idleWarned = false; show(); }
 
 /* ---------- screens ---------- */
 const view = {};
+/* The same four steps every time, so the patient can see how far there is to go. */
+const STEP = { mode: 1, needle: 1, count: 1, state: 1, year: 1, month: 1, reason: 1, more: 1, loose: 2, summary: 3 };
+const STEPS = ['st_pens', 'st_needles', 'st_check', 'st_number'];
+const progress = n => h('div', { class: 'progress' },
+  h('ol', { 'aria-hidden': 'true' }, STEPS.map((_, i) => h('li', { class: i + 1 < n ? 'done' : i + 1 === n ? 'now' : null }))),
+  h('p', null, t('step_n', { n }) + ': ' + t(STEPS[n - 1])));
 const kicker = gi => h('p', { class: 'kicker' }, t('set_n', { n: gi + 1 }));
 const h1 = text => h('h1', { tabindex: '-1' }, text);
 function takeErr() { const m = S.err; S.err = ''; return m ? h('p', { class: 'alert', role: 'alert' }, m) : null; }
 
 view.start = () => {
   const c = [
-    h1(t('start_title')),
+    h1(t('start_title')), h('p', { class: 'hint' }, t('start_hint')),
     h('button', { type: 'button', class: 'btn primary big', 'data-opt': 'start', onclick: () => go('mode') }, t('start_btn')),
     chatLangs.includes(S.lang) && h('button', { type: 'button', class: 'btn big second', 'data-opt': 'ask', onclick: openChat }, t('ask_btn'))
   ];
@@ -235,8 +351,14 @@ view.start = () => {
   return c;
 };
 
+/* Teach the norm first: needle off at home. An attached needle is a handled exception, never a rule broken. */
+const prepCard = () => h('section', { class: 'prep', 'aria-labelledby': 'prep-h' },
+  icon('needleoff', 64), h('h2', { id: 'prep-h' }, t('prep_title')), h('p', null, t('prep_text')),
+  h('p', { class: 'except' }, t('prep_except')));
+
 view.mode = () => [
   h1(t('mode_title')),
+  prepCard(),
   h('div', { class: 'stack' },
     choice(t('mode_pens'), false, () => { S.needleOnly = false; newGroup(); }, 'pens'),
     choice(t('mode_needles'), false, () => { S.needleOnly = true; S.groups = []; S.looseNeedles = null; S.loose = 1; go('loose'); }, 'needles'))
@@ -244,7 +366,7 @@ view.mode = () => [
 
 view.needle = e => {
   loadDraft(e.gi);
-  return [kicker(e.gi), h1(t('needle_q')),
+  return [kicker(e.gi), h1(t('needle_q')), h('p', { class: 'hint' }, t('needle_hint')),
     h('div', { class: 'stack' }, [['YES', 'yes'], ['NO', 'no'], ['UNSURE', 'unsure']].map(([v, k]) =>
       choice(t(k), S.draft.needle === v, () => { S.draft.needle = v; go('count', e.gi); }, v)))];
 };
@@ -389,16 +511,22 @@ view.summary = () => {
     h('dl', null, h('dt', null, t(nk)), h('dd', null, String(S.looseNeedles || 0))),
     h('button', { type: 'button', class: 'btn', onclick: () => { S.loose = S.looseNeedles || 0; go('loose'); }, 'aria-label': t('change') + ': ' + t(nk) }, t('change'))));
   return [takeErr(), h1(t('summary_title')), h('ul', { class: 'rows' }, rows),
-    S.groups.some(g => g.reason === 'SIDE_EFFECTS') && h('p', { class: 'note', role: 'note' }, t('side_notice')),
-    h('p', { class: 'note plain' }, t('guidance')),
+    S.groups.some(g => g.needle === 'YES') && h('p', { class: 'note', role: 'note' }, icon('warn', 32), h('span', null, t('attached_note'))),
+    S.groups.some(g => g.reason === 'SIDE_EFFECTS') && h('p', { class: 'note', role: 'note' }, icon('info', 32), h('span', null, t('side_notice'))),
+    h('p', { class: 'note plain' }, icon('info', 32), h('span', null, t('guidance'))),
     h('button', { type: 'button', class: 'btn primary', id: 'submit', 'data-opt': 'submit', onclick: submitVisit }, t('submit'))];
 };
 
+/* The anonymous ticket: only the day's number, the date and what to do. Nothing about the pens is repeated here. */
 view.success = () => [
-  h1(t('done_title')),
-  h('p', { class: 'visit' }, S.visitNo),
-  h('p', null, t('done_give')),
-  h('p', { class: 'note plain' }, t('guidance')),
+  h('div', { class: 'ticket' }, mascot('cheer'), h('section', { class: 'receipt', 'aria-labelledby': 'tk' },
+    h('p', { class: 'r-head' }, t('receipt_head') + ', ' + new Date().toLocaleDateString(HTML_LANG[S.lang], { day: 'numeric', month: 'long', year: 'numeric' })),
+    h('h1', { id: 'tk', tabindex: '-1' }, t('done_title')),
+    h('p', { class: 'visit' }, S.visitNo),
+    h('p', { class: 'give' }, t('done_give')),
+    h('hr'),
+    h('p', { class: 'small' }, t('guidance')),
+    h('p', { class: 'small hint', style: 'margin-top:12px' }, t('receipt_note')))),
   h('button', { type: 'button', class: 'btn primary', 'data-opt': 'done', onclick: resetAll }, t('done_btn'))
 ];
 
@@ -412,7 +540,7 @@ function openChat() {
 function chatReply(r) {
   const urgent = r.kind === 'urgent';
   return h('section', { id: 'reply', tabindex: '-1', class: urgent ? 'alert' : 'note plain' },
-    h('h2', null, urgent ? '⚠ ' + t('chat_urgent') : t('chat_answer')),
+    h('h2', null, urgent ? [icon('warn', 32), t('chat_urgent')] : t('chat_answer')),
     h('p', null, r.text),
     r.placard ? h('div', { class: 'placard' }, r.placard) : null);
 }
@@ -452,7 +580,7 @@ async function sendQuestion() {
   const el = document.getElementById('reply');
   el.focus({ preventScroll: true });
   el.scrollIntoView({ block: 'start' });
-  if (mic && !modalKind) speak(c.reply.text);
+  if ((mic || snd === 'voice') && !modalKind) speak(c.reply.text);
 }
 
 /* ---------- render ---------- */
@@ -465,9 +593,27 @@ function show(keepIdle) {
   else if (rec && rec.lang !== REC_LANG[S.lang]) { pauseRec(); listen(); }
   document.documentElement.lang = HTML_LANG[S.lang];
   const canAsk = chatLangs.includes(S.lang) && !['start', 'chat', 'success', 'fail'].includes(e.n);
-  const main = h('main', { class: 'wrap' }, h('div', { class: 'head' }, h('p', { class: 'brand' }, 'PenReturn'),
-    canAsk && h('button', { type: 'button', class: 'btn ask', onclick: openChat }, t('ask_btn'))), micHere() && voiceBox(), view[e.n](e));
-  document.getElementById('app').replaceChildren(main);
+  const band = h('header', { class: 'band' }, h('div', { class: 'band-in' }, h('p', { class: 'brand' }, 'PenReturn'),
+    h('div', { class: 'tools' },
+      micHere() && h('button', { type: 'button', class: 'btn ask', id: 'mic', 'aria-pressed': mic ? 'true' : 'false', 'aria-describedby': 'vnote', onclick: toggleMic }, t(mic ? 'v_stop' : 'v_start')),
+      h('button', { type: 'button', class: 'btn ask', onclick: askSound }, icon(snd === 'off' ? 'mute' : 'sound', 28), t('snd_btn') + ': ' + t('snd_' + snd + '_s')),
+      canAsk && h('button', { type: 'button', class: 'btn ask', onclick: openChat }, t('ask_btn')))));
+  const main = h('main', { class: 'wrap' }, micHere() && voiceBox(), view[e.n](e));
+  if (POSE[e.n] && e.n !== 'success') main.prepend(scene(main, POSE[e.n], e.n === 'start'));
+  if (STEP[e.n]) main.prepend(progress(STEP[e.n]));
+  if (snd === 'voice' && !voiceFor(S.lang)) {
+    const n = h('p', { class: 'note plain novoice', role: 'note' }, icon('info', 32), h('span', null, t('snd_novoice', { lang: LANG_NAME[S.lang] })));
+    const sc = main.querySelector('.scene');
+    if (sc) sc.after(n); else main.prepend(n);
+  }
+  document.getElementById('app').replaceChildren(band, main);
+  typing = null; marks = [];
+  if (lineFor !== e || lineLang !== S.lang) { // a new step or language, not a redraw of the same one
+    lineFor = e; lineLang = S.lang;
+    const line = main.querySelector('.bubble h1');
+    if (snd === 'voice') readScreen();
+    else if (line && !still && e.n !== 'fail') typeLine(line);
+  }
   const bar = document.getElementById('bar');
   bar.replaceChildren();
   const ended = e.n === 'success' || e.n === 'fail';
@@ -475,13 +621,12 @@ function show(keepIdle) {
   if (e.n === 'start') endStaffSession();
   if (e.n !== 'start') {
     if (e.n !== 'success') bar.append(h('button', { type: 'button', class: 'btn', onclick: back }, t('back')));
+    if (allowed.length > 1 && !ended) bar.append(h('button', { type: 'button', class: 'btn', onclick: askLang }, icon('lang', 28), t('lang_label')));
     bar.append(h('button', { type: 'button', class: 'btn', 'data-opt': 'start_over', onclick: ended ? resetAll : askHome }, t('home')));
   }
   const heading = main.querySelector('h1');
   if (heading) heading.focus({ preventScroll: true });
   window.scrollTo(0, 0);
-  clearTimeout(doneTimer);
-  if (e.n === 'success') doneTimer = setTimeout(resetAll, DONE_MS);
   if (keepIdle !== true) bump();
 }
 
@@ -499,7 +644,12 @@ function showModal(kind, title, text, buttons) {
   stopSpeaking();
   m.replaceChildren(h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'mt', 'aria-describedby': 'md' },
     h('h2', { id: 'mt' }, title), h('p', { id: 'md' }, text), h('p', { id: 'mmsg', class: 'vmsg', role: 'status' }),
-    h('div', { class: 'stack' }, buttons.map((b, i) => h('button', { type: 'button', class: 'btn' + (i === 0 ? ' primary' : ''), 'data-opt': b.opt, onclick: b.fn }, b.label)))));
+    h('div', { class: 'stack' }, buttons.map((b, i) => {
+      const el = b.pressed != null ? choice(b.label, b.pressed, b.fn, b.opt)
+        : h('button', { type: 'button', class: 'btn' + (i === 0 ? ' primary' : ''), 'data-opt': b.opt, onclick: b.fn }, b.label);
+      el.disabled = !!b.disabled;
+      return el;
+    }))));
   m.hidden = false;
   for (const id of ['app', 'bar']) document.getElementById(id).inert = true;
   m.querySelector('button').focus();
@@ -521,6 +671,133 @@ function askRemove(i) {
       if (S.groups.length === 0) S.needleOnly = true; // only needles remain
       go('summary');
     } }]);
+}
+/* The comic panel: Kenya beside a speech bubble holding the step's kicker, question (the h1) and its hint. */
+function scene(main, pose, big) {
+  const q = main.querySelector('h1'), bubble = h('div', { class: 'bubble' });
+  const before = q.previousElementSibling, after = q.nextElementSibling;
+  if (before && before.classList.contains('kicker')) bubble.append(before);
+  bubble.append(q);
+  if (after && after.classList.contains('hint')) bubble.append(after);
+  return h('section', { class: big ? 'scene big' : 'scene' }, mascot(pose), bubble);
+}
+/* ---------- Kenya's line ----------
+   Only the question in the bubble types in, fast (at most 0.9 s), and any tap or key finishes it at once. Hints,
+   needle cards, notes, warnings, errors and the ticket never move. The buttons work from the first moment.
+   The real text stays in the element the whole time, so a screen reader hears it once and nothing shifts;
+   an aria-hidden copy laid exactly over it does the showing (and the word highlight when read aloud). */
+function inkOn(el, ghost) {
+  const text = el.textContent, a = document.createTextNode(ghost ? '' : text), m = h('mark'), b = h('span', { class: ghost ? 'ghost' : null }, ghost ? text : '');
+  el.replaceChildren(h('span', { class: 'real' }, text), h('span', { class: 'ink', 'aria-hidden': 'true' }, a, m, b));
+  el.classList.add('inked');
+  return { el, text, set(i, j) { a.data = text.slice(0, i); m.textContent = text.slice(i, j); b.textContent = text.slice(j); } };
+}
+function inkOff(el) {
+  const k = el.querySelector(':scope > .ink');
+  if (k) k.remove();
+  el.classList.remove('inked');
+}
+// Whole letters only: a Tamil vowel sign or a Chinese character is never cut in half. Without Segmenter, whole words.
+function letters(text) {
+  if (window.Intl && Intl.Segmenter) return Array.from(new Intl.Segmenter(HTML_LANG[S.lang], { granularity: 'grapheme' }).segment(text), s => s.segment);
+  return text.split(/(?<=\s)/);
+}
+let typing = null, lineFor = null, lineLang = '';
+function typeLine(el) {
+  const ink = inkOn(el, true), parts = letters(ink.text), ends = [];
+  let n = 0;
+  for (const p of parts) ends.push(n += p.length);
+  const dur = Math.min(900, parts.length * 30), t0 = performance.now();
+  let shown = 0, lastBlip = -1e9;
+  const job = typing = { done() { if (typing === job) typing = null; inkOff(el); } };
+  const step = now => {
+    if (typing !== job) return;
+    // a frame's timestamp can be a little before t0
+    const k = Math.max(1, Math.min(parts.length, Math.floor((now - t0) / dur * parts.length) + 1));
+    for (; shown < k; shown++) {
+      // one soft blip per word (every second character in Chinese), never closer than 70 ms
+      const word = /\S/.test(parts[shown]) && (shown === 0 || /\s/.test(parts[shown - 1]) || (S.lang === 'zh' && shown % 2 === 0));
+      if (word && now - lastBlip > 70) { lastBlip = now; blip(shown); }
+    }
+    ink.set(ends[k - 1], ends[k - 1]);
+    if (k >= parts.length) return job.done();
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  setTimeout(job.done, dur + 400); // a hidden or busy tab must still end with the whole text showing
+}
+const finishTyping = () => { if (typing) typing.done(); };
+
+/* Soft blips: low-to-mid notes (330-392 Hz, where age-related hearing loss bites least), 70 ms each with no
+   click at the start, quiet, and only while the question types, so never more than about a second per screen.
+   The browser allows sound only after the first tap, so the very first screen types in silence. */
+let actx = null;
+function audioOn() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!actx && AC) try { actx = new AC(); } catch (_) { actx = null; }
+  if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
+}
+const BLIP_HZ = [349, 392, 330, 370];
+function blip(i) {
+  if (snd !== 'blips' || mic || !actx || actx.state !== 'running') return; // with the mic on, the page must not hear itself
+  const t0 = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'triangle';
+  o.frequency.value = BLIP_HZ[i % BLIP_HZ.length];
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(0.12, t0 + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
+  o.connect(g); g.connect(actx.destination);
+  o.start(t0); o.stop(t0 + 0.08);
+}
+['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { audioOn(); finishTyping(); }, { capture: true, passive: true }));
+
+/* Read aloud: the whole text is on screen from the start and the voice reads it. Where the voice reports each word
+   (local Windows voices do; Google's online voices do not) that word is marked as it is said. Without those reports
+   nothing is marked: a guessed mark that drifts from the voice would be worse than none. */
+let marks = [];
+function clearMarks() { for (const m of marks) inkOff(m.ink.el); marks = []; }
+function readScreen() {
+  const main = document.querySelector('#app main');
+  const mine = [];
+  let text = '';
+  for (const el of main.querySelectorAll('.bubble h1, .bubble .hint, .receipt h1, .visit, .give, .prep h2, .prep p, .note > span, p.alert')) {
+    if (el.closest('[hidden]') || !el.textContent.trim()) continue;
+    if (el.matches('.bubble h1, .bubble .hint')) mine.push({ ink: inkOn(el, false), from: text.length });
+    text += el.textContent.trim() + (/[.?!。？！]$/.test(el.textContent.trim()) ? ' ' : '. ');
+  }
+  const said = speak(text, true, (ci, cl) => {
+    if (marks !== mine) return;
+    for (const m of mine) {
+      const i = ci - m.from, len = m.ink.text.length;
+      if (i >= 0 && i < len) m.ink.set(i, i + (cl || (/^\S+/.exec(m.ink.text.slice(i)) || [''])[0].length));
+      else m.ink.set(len, len);
+    }
+  });
+  marks = mine;
+  if (!said) clearMarks();
+}
+function voiceFor(lang) {
+  const tts = window.speechSynthesis, p = TTS_LANG[lang];
+  if (!tts || !p) return null;
+  const fits = tts.getVoices().filter(v => v.lang.toLowerCase().split(/[-_]/)[0] === p);
+  return fits.find(v => v.localService) || fits[0] || null;
+}
+/* One dialog for sound and moving words. Choosing is a tap, so the browser lets the page speak straight after. */
+function askSound() {
+  const v = !!voiceFor(S.lang);
+  const set = fn => () => { fn(); lineFor = null; hideModal(); show(); };
+  showModal('sound', t('snd_title'), v ? '' : t('snd_novoice', { lang: LANG_NAME[S.lang] }), [
+    { opt: 'snd_blips', label: t('snd_blips'), pressed: snd === 'blips', fn: set(() => { snd = 'blips'; }) },
+    { opt: 'snd_voice', label: t('snd_voice'), pressed: snd === 'voice', disabled: !v, fn: set(() => { snd = 'voice'; }) },
+    { opt: 'snd_off', label: t('snd_off'), pressed: snd === 'off', fn: set(() => { snd = 'off'; }) },
+    { opt: 'still', label: t('still_btn'), pressed: still, fn: set(() => { still = !still; }) }]);
+}
+
+/* Language can change at any step; the answers stay. */
+function askLang() {
+  showModal('lang', t('lang_label'), '', allowed.map(l => ({ opt: 'lang_' + l, label: LANG_NAME[l], fn: () => {
+    S.lang = l; hideModal(); show();
+  } })));
 }
 function askHome() {
   showModal('confirm', t('confirm_title'), t('confirm_text'), [
@@ -544,20 +821,27 @@ function syncIdle() {
   const p = (speaking && speechHolds) || hearing;
   if (p === idlePaused) return;
   idlePaused = p;
-  if (!p) return runIdle();
+  if (!p) { idleLeft = Math.max(idleLeft, 3000); return runIdle(); } // a moment to act after the voice stops
   clearTimeout(idleTimer);
   if (idleFn) idleLeft -= Date.now() - idleFrom;
 }
+/* Why it resets: a half-finished return must not be finished by the next person at a shared counter, and the
+   ticket screen shows that someone returned insulin pens. The warning is spoken (where the browser has a voice for
+   the language) and its countdown stands still while it speaks. */
 function bump() {
   if (idleWarned) return;
   const n = nav[nav.length - 1].n;
-  if (n === 'success') return armIdle(0, null);
   // the start page has nothing to clear, but an unattended mic is still switched off
   if (n === 'start') return armIdle(WARN_MS + RESET_MS, mic ? micOff : null);
-  armIdle(WARN_MS, () => {
+  const done = n === 'success';
+  armIdle(done ? DONE_MS : WARN_MS, () => {
     idleWarned = true;
-    showModal('idle', t('idle_title'), t('idle_text'), [{ opt: 'continue', label: t('idle_cont'), fn: () => { idleWarned = false; hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); bump(); } }]);
+    const text = t(done ? 'idle_text_done' : 'idle_text');
+    showModal('idle', t('idle_title'), text, [
+      { opt: 'continue', label: t('idle_cont'), fn: () => { idleWarned = false; hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); bump(); } },
+      { opt: 'start_over', label: t('idle_clear'), fn: resetAll }]);
     armIdle(RESET_MS, resetAll);
+    speak(t('idle_title') + ' ' + text + ' ' + t('idle_cont') + '.');
   });
 }
 ['pointerdown', 'pointermove', 'keydown', 'input', 'wheel', 'touchstart'].forEach(ev => document.addEventListener(ev, bump, { passive: true }));
@@ -567,7 +851,7 @@ function bump() {
    No audio or text is kept. Everything works by touch without any of this. ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const REC_LANG = { en: 'en-US', bm: 'ms-MY' };
-const TTS_LANG = { en: 'en', bm: 'ms' };
+const TTS_LANG = { en: 'en', bm: 'ms', zh: 'zh', ta: 'ta' }; // reading aloud only; listening stays en and bm
 const TAP_ONLY = ['submit', 'start_over', 'done', 'confirm_yes', 'remove_yes'];
 let mic = false, rec = null, speaking = false, hearing = false, hearTimer, speakTimer, utterance = 0;
 let modalKind = null, pending = null, setStep = null, viewNo = 0, askingView = -1;
@@ -579,10 +863,10 @@ const root = () => document.getElementById(modalOpen() ? 'modal' : 'app');
 // the bar's Start over button counts too (success and fail screens)
 const optButton = id => root().querySelector('[data-opt="' + id + '"]') || (modalOpen() ? null : document.querySelector('#bar [data-opt="' + id + '"]'));
 
+/* The mic button sits in the header; this holds what voice has to say on the page. */
 function voiceBox() {
   return h('div', { class: 'voice' },
-    h('button', { type: 'button', class: 'btn', id: 'mic', 'aria-pressed': mic ? 'true' : 'false', onclick: toggleMic }, t(mic ? 'v_stop' : 'v_start')),
-    h('p', { class: 'hint' }, t('v_note')),
+    h('p', { class: 'hint', id: 'vnote', hidden: !mic }, t('v_note')),
     h('p', { id: 'vmsg', class: 'vmsg', role: 'status' }, mic ? t('v_listening') : ''),
     h('div', { id: 'vpick' }));
 }
@@ -591,6 +875,8 @@ function paintMic() {
   if (!b) return;
   b.textContent = t(mic ? 'v_stop' : 'v_start');
   b.setAttribute('aria-pressed', mic ? 'true' : 'false');
+  const n = document.getElementById('vnote');
+  if (n) n.hidden = !mic;
 }
 function voiceMsg(text, urgent) {
   const el = document.getElementById(modalOpen() ? 'mmsg' : 'vmsg');
@@ -651,13 +937,13 @@ function listen() {
   try { r.start(); } catch (_) { micOff(); voiceMsg(t('v_blocked')); }
 }
 
-/* Reading aloud. Without a voice for the language the text on screen is all there is. The mic waits meanwhile. */
-function speak(text, holds = true) {
-  const tts = window.speechSynthesis, p = TTS_LANG[S.lang];
-  if (!tts || !p) return;
-  const fits = tts.getVoices().filter(v => v.lang.toLowerCase().split(/[-_]/)[0] === p);
-  const voice = fits.find(v => v.localService) || fits[0];
-  if (!voice) return;
+/* Reading aloud, only in a voice for the language: never Malay or Tamil in an English voice. Without one the text on
+   screen is all there is. "No sound" silences the page, except replies to the microphone the patient switched on.
+   The mic waits meanwhile, and the idle countdown stands still while it speaks. Returns whether it is speaking. */
+function speak(text, holds = true, onWord) {
+  if (snd === 'off' && !mic) return false;
+  const tts = window.speechSynthesis, voice = voiceFor(S.lang);
+  if (!voice) return false;
   stopSpeaking();
   const mine = ++utterance;
   speaking = true;
@@ -666,12 +952,16 @@ function speak(text, holds = true) {
   syncIdle();
   const u = new SpeechSynthesisUtterance(text);
   u.voice = voice; u.lang = voice.lang;
+  u.rate = 0.9; // ASSUMPTION: a little slower than the voice's own pace; to test with older volunteers
+  if (onWord) u.onboundary = ev => { if (mine === utterance && ev.name === 'word') onWord(ev.charIndex, ev.charLength); };
   const over = () => { if (mine === utterance) { stopSpeaking(); listen(); } };
-  u.onend = over; u.onerror = over;
-  speakTimer = setTimeout(over, 4000 + text.length * 150); // some browsers never report the end
+  u.onend = over; u.onerror = over; // "not-allowed" before the first tap lands here too
+  speakTimer = setTimeout(over, 4000 + text.length * 160); // some browsers never report the end, or never start
   tts.speak(u);
+  return true;
 }
 function stopSpeaking() {
+  clearMarks();
   if (!speaking) return;
   utterance++;
   speaking = false;
@@ -683,8 +973,8 @@ function stopSpeaking() {
 /* The screen's question, rows and options, as shown. */
 function screenText() {
   const r = root(), parts = [];
-  for (const el of r.querySelectorAll('h1, h2, .visit, .kicker, #md, .rows dt, .rows dd, .note:not(#reply), #reply p, .placard, [data-opt]')) {
-    if (!el.disabled) parts.push(el.textContent.replace(/[.\s]+$/, ''));
+  for (const el of r.querySelectorAll('h1, h2, .visit, .give, .kicker, .prep p, #md, .rows dt, .rows dd, .note:not(#reply), #reply p, .placard, [data-opt]')) {
+    if (!el.disabled) parts.push((el.querySelector(':scope > .real') || el).textContent.replace(/[.\s]+$/, ''));
   }
   if (!modalOpen() && setStep) parts.push(r.querySelector('.num').value, t('v_say_number'));
   return parts.join('. ');

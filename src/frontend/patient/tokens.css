@@ -1,0 +1,49 @@
+/* PenReturn shared design tokens: one palette, one type family, one die-cut motif, two temperatures.
+   Loaded first by the patient page (warm: board, stickers, mascot) and the staff pages (quiet: flat, no mascot).
+   Text pairs are chosen for >= 7:1 contrast, borders and focus for >= 3:1 (spec 5.10). */
+@font-face { font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("/fonts/atkinson-hyperlegible-latin-400.woff2") format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("/fonts/atkinson-hyperlegible-latin-700.woff2") format("woff2"); }
+
+:root {
+  /* surfaces */
+  --bg: #F4F7F7;          /* staff page, disabled controls */
+  --board: #DCEEF1;       /* patient sky paper */
+  --board-dot: #B7D9DF;   /* halftone dots */
+  --paper: #FFFFFF;
+  --surface: var(--paper);
+  /* ink */
+  --ink: #14232B;         /* comic ink */
+  --muted: #3A5157;
+  --edge: #4F6F77;        /* control borders, >= 3:1 on --bg, --board and --paper */
+  --lift: #14232B;        /* the paper shadow under a cutout: ink, used at reduced strength */
+  --shade: rgba(20, 35, 43, .28);
+  /* the one brand colour: a deep teal marker */
+  --primary: #0A5262;
+  --primary-deep: #073C48;
+  --on-primary: #FFFFFF;
+  --sel: #D9EEF2;
+  --sticker: #FFD45E;     /* hornbill casque yellow: a chosen answer */
+  --casque: #FFC93C;
+  --casque-light: #FFE7A0;
+  --scarf: #127C86;
+  --blush: #F2A39C;       /* Kenya's cheeks only */
+  --hornbill: #17313A;
+  /* states */
+  --warn-bg: #FFF1CF;  --warn-ink: #5C3800;  --warn-edge: #8A5A00;
+  --err-bg: #FDE9E5;   --err-ink: #8F2314;   --err-edge: #A12A1B;
+  --ok-bg: #E2F3E7;    --ok-ink: #0F4423;    --ok-edge: #1E6B3A;
+  --focus: #0A3D8F;
+  --r-card: 14px;
+  /* Atkinson covers Latin only; Chinese and Tamil fall back to fonts Windows already has */
+  --font: "Atkinson Hyperlegible", "Segoe UI", Roboto, system-ui, -apple-system, Arial, sans-serif;
+  /* die-cut edge: a row of small round bites along the bottom of a header band */
+  --diecut: radial-gradient(circle at 50% 100%, #0000 10px, #000 11px) bottom / 28px 12px repeat-x,
+            linear-gradient(#000, #000) top / 100% calc(100% - 11px) no-repeat;
+  /* serrated edge, top and bottom, for the receipt */
+  --serrate: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 22px 51% repeat-x,
+             conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / 22px 51% repeat-x;
+}
+html[lang="zh-CN"] { --font: "Microsoft YaHei", "Noto Sans SC", "PingFang SC", "Noto Sans CJK SC", "Atkinson Hyperlegible", sans-serif; }
+html[lang="ta"] { --font: "Nirmala UI", "Noto Sans Tamil", "Latha", "Tamil Sangam MN", "Atkinson Hyperlegible", sans-serif; }

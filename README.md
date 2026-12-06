@@ -72,6 +72,10 @@ The AI never saves, completes, voids or records anything. Shown replies, rejecti
 - Data is kept in text files. A save of several files writes temporary files first, but a crash between the renames can leave old and new files mixed.
 - The software cannot check that needles were really removed; the pharmacist's inspection does.
 
+## Design decisions and assumptions
+
+See [docs/DECISIONS.md](docs/DECISIONS.md): needle guidance, the idle reset, how the impact figures work, what is assumed, what still needs a pharmacist's or waste officer's answer, and what was cut.
+
 ## Data
 
 Pipe-delimited text files in `data/`:

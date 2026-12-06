@@ -76,6 +76,12 @@ public class MonthlyReport extends Report {
             } else unlistedPens += r.getPenBodyCount(); // e.g. EXPIRED with an unexpired date: not in the 5.8 table
         }
 
+        /** Impact lines in IMPACT_LINES order. Every pen of the month is in exactly one, so they add up to pens. */
+        int[] impactPens() {
+            return new int[]{preventablePens, reviewPens, clinicianPens, unlistedPens,
+                    categoryPens[2], categoryPens[0], categoryPens[4]};
+        }
+
         private static int indexOf(String[] list, String value, int fallback) {
             for (int i = 0; i < list.length; i++) if (list[i].equals(value)) return i;
             return fallback;
@@ -115,6 +121,25 @@ public class MonthlyReport extends Report {
                     : " (COST_PER_PEN in config.txt)") + "\n";
         }
     }
+
+    /** Ids of the impact lines; only the first two are priced. */
+    static final String[] IMPACT_LINES = {"PREVENTABLE", "NEEDS_REVIEW", "CLINICIAN", "OTHER_REASON", "EXPIRED_UNUSED", "USED_UP", "OTHER"};
+
+    /** Impact figures for the manager page: pens per IMPACT_LINES entry, plus the month's pen total last. */
+    int[] impact() {
+        Totals t = totals();
+        int[] lines = t.impactPens();
+        int[] out = new int[lines.length + 1];
+        int sum = 0;
+        for (int i = 0; i < lines.length; i++) { out[i] = lines[i]; sum += lines[i]; }
+        if (sum != t.pens) throw new IllegalStateException("Impact lines do not add up to the pen total.");
+        out[lines.length] = t.pens;
+        return out;
+    }
+
+    String getMonth() { return month; }
+    double getCostPerPen() { return costPerPen; }
+    boolean isCostDefault() { return costIsDefault; }
 
     private Totals totals() {
         Totals t = new Totals();

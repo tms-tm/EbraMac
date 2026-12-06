@@ -4,7 +4,7 @@
    The token lives only in the variable below. Nothing here asks the server for anything on a timer. */
 
 const IDLE_MS = 5 * 60000, WARN_MS = 4 * 60000;
-let token = null, staff = null;
+let token = null, staff = null, demo = false;
 let sid = 0;        // bumped on login and logout so late replies are ignored
 let view = 0;       // bumped on every screen change
 let lastActive = 0, lastRequest = 0, idleDialog = null, lastSearch = null;
@@ -221,7 +221,7 @@ function loginScreen(message) {
       if (r.gone) return;
       if (!r.ok) { msg.show('error', r.message); return; }
       sid++;
-      token = r.j.token; staff = r.j.staff;
+      token = r.j.token; staff = r.j.staff; demo = r.j.demo === true;
       lastActive = lastRequest = Date.now();
       home();
     }), field('Staff ID', id), field('4-digit PIN', pin), h('div', { class: 'actions' }, submit('Log in'), h('a', { class: 'btn', href: '/' }, 'Patient screen'))));
@@ -229,36 +229,49 @@ function loginScreen(message) {
   focusOn(id);
 }
 
-/* Menus follow the permissions the server sent. */
+/* Menus follow the permissions the server sent. Items: [key, label, open, group]. */
 const can = p => !!staff && staff.permissions.includes(p);
 function menu() {
   const items = [];
-  if (can('complete')) items.push(['home', 'Dashboard', () => pharmacistHome()], ['walkin', 'New walk-in', walkin], ['search', 'Search returns', searchScreen], ['containers', 'Containers', containersScreen]);
+  if (can('complete')) items.push(['home', 'Dashboard', () => pharmacistHome(), 'Returns'], ['walkin', 'New walk-in', walkin, 'Returns'],
+    ['search', 'Search returns', searchScreen, 'Returns'], ['containers', 'Containers', containersScreen, 'Containers']);
   else if (can('containers')) {
-    items.push(['home', 'Dashboard', managerHome], ['containers', 'Containers', containersScreen]);
-    if (can('pickup')) items.push(['pickup', 'Record pickup', pickupScreen]);
-    if (can('history')) items.push(['history', 'Pickup history', historyScreen]);
-    if (can('search')) items.push(['search', 'Search returns', searchScreen]);
-    if (can('report')) items.push(['report', 'Monthly report', reportScreen]);
-    if (can('export')) items.push(['export', 'Export and consolidation', exportScreen]);
+    items.push(['home', 'Dashboard', managerHome, 'Overview'], ['containers', 'Containers', containersScreen, 'Containers']);
+    if (can('pickup')) items.push(['pickup', 'Record pickup', pickupScreen, 'Containers']);
+    if (can('history')) items.push(['history', 'Pickup history', historyScreen, 'Containers']);
+    if (can('search')) items.push(['search', 'Search returns', searchScreen, 'Returns']);
+    if (can('report')) items.push(['impact', 'Impact', impactScreen, 'Reports'], ['report', 'Monthly report', reportScreen, 'Reports']);
+    if (can('export')) items.push(['export', 'Export and consolidation', exportScreen, 'Reports']);
   }
-  if (can('kpi')) items.push(['home', 'Key figures', kpiScreen]);
-  if (can('staff')) items.push(['staff', 'Staff accounts', () => staffScreen()]);
-  if (can('ailog')) items.push(['ailog', 'AI log', () => aiLogScreen(1)]);
-  if (can('integrity')) items.push(['integrity', 'File integrity', integrityScreen]);
-  if (can('config')) items.push(['config', 'Configuration', configScreen]);
+  if (can('kpi')) items.push(['home', 'Key figures', kpiScreen, 'Overview']);
+  if (can('staff')) items.push(['staff', 'Staff accounts', () => staffScreen(), 'Administration']);
+  if (can('ailog')) items.push(['ailog', 'AI log', () => aiLogScreen(1), 'Administration']);
+  if (can('integrity')) items.push(['integrity', 'File integrity', integrityScreen, 'Administration']);
+  if (can('config')) items.push(['config', 'Configuration', configScreen, 'Administration']);
   return items;
 }
+/* Header across the top, menu down the side (a strip under the header on narrow screens), grouped by task. */
 function drawTop(current) {
   const top = document.getElementById('top');
+  document.body.classList.toggle('signed-in', !!staff);
   if (!staff) return top.replaceChildren();
+  const groups = [];
+  for (const it of menu()) {
+    const g = groups.find(x => x.name === it[3]);
+    if (g) g.items.push(it); else groups.push({ name: it[3], items: [it] });
+  }
   top.replaceChildren(
-    h('div', { class: 'topline' },
-      h('p', { class: 'brand' }, 'PenReturn staff'),
-      h('p', { class: 'who' }, staff.name + ', ' + word(ROLE, staff.role) + ' (' + staff.staffId + ')'),
-      button('Log out', () => logout('You have logged out.'))),
-    h('nav', { 'aria-label': 'Staff menu' }, h('ul', null, menu().map(([key, label, go]) =>
-      h('li', null, button(label, go, '', { 'aria-current': key === current ? 'page' : null }))))));
+    h('div', { class: 'band' }, h('div', { class: 'topline' },
+      h('p', { class: 'brand' }, 'PenReturn', h('span', null, 'Staff')),
+      h('p', { class: 'who' }, h('strong', null, staff.name), ' ' + word(ROLE, staff.role) + ', ' + staff.staffId),
+      button('Log out', () => logout('You have logged out.'), 'quiet'))),
+    demo ? h('p', { class: 'demo', role: 'note' }, 'Sample data: made up for demonstration. No real patients, staff or prices.') : null,
+    h('nav', { 'aria-label': 'Staff menu' }, groups.map(g => h('div', { class: 'navgroup' },
+      h('p', { class: 'navhead', 'aria-hidden': 'true' }, g.name),
+      h('ul', null, g.items.map(([key, label, go]) =>
+        h('li', null, h('button', { type: 'button', class: 'navitem', onclick: go, 'aria-current': key === current ? 'page' : null }, label))))))));
+  const now = top.querySelector('.navitem[aria-current]'); // on narrow screens the menu is a strip that scrolls sideways
+  if (now) now.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 const home = () => { const m = menu(); if (m.length) m[0][2](); else screen(null, 'No screens', h('p', null, 'This account has no staff screens.')); };
 
@@ -722,6 +735,72 @@ function monthField() { const m = input('month', { value: today().slice(0, 7), p
 function monthReady(m, out) {
   if (!m.validity.badInput) return true;
   const s = slot(); out.replaceChildren(s); s.show('error', 'Finish typing the month.'); return false;
+}
+
+/* ---------- Impact: what the returns say about avoidable medicine loss. Java works out every figure and checks
+   that the lines add up to the month's pen total; this page only lays them out. Branch totals only: no person. ---------- */
+const IMPACT = {
+  PREVENTABLE: ['Preventable', 'Partly used or unopened, in date, no longer needed or another reason', true],
+  NEEDS_REVIEW: ['Needs review', 'Partly used or unopened, expiry date unreadable', true],
+  CLINICIAN: ['Clinician-related', 'Side effects or a dose change: excluded from the estimate', false],
+  OTHER_REASON: ['Other reason codes', 'For example marked expired with a date not yet passed', false],
+  EXPIRED_UNUSED: ['Expired before use', 'Cause not recorded (stock, prescribing or patient): not priced', false],
+  USED_UP: ['Used up', 'Empty pens: expected, not a loss', false],
+  OTHER: ['Other', 'Records outside these groups', false]
+};
+const monthName = m => new Date(m + '-01T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+const lastDay = m => new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate();
+const rmText = v => 'RM ' + Number(v).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pensText = n => n + (n === 1 ? ' pen' : ' pens');
+
+function impactScreen() {
+  const [month, wrap] = monthField(), out = h('div');
+  const show = () => busy(async () => {
+    if (!monthReady(month, out)) return;
+    out.replaceChildren(h('p', { role: 'status' }, 'Working…'));
+    const r = await api('POST', 'reports/impact', { month: month.value });
+    if (r.gone || !out.isConnected) return;
+    if (!r.ok) { const m = slot(); out.replaceChildren(m); return m.show('error', r.message); }
+    out.replaceChildren(...impactBody(r.j));
+  });
+  screen('impact', 'Impact', form(show, h('div', { class: 'fields no-print' }, wrap, h('div', { class: 'field' }, submit('Show figures', '')))), out);
+  show();
+}
+
+function impactBody(j) {
+  const by = {};
+  j.lines.forEach(l => { by[l.id] = l.pens; });
+  const total = j.totalPens, period = '1 to ' + lastDay(j.month) + ' ' + monthName(j.month);
+  const share = n => total ? Math.round(n * 100 / total) : 0;
+  const rows = j.lines.map(l => {
+    const [name, what, priced] = IMPACT[l.id] || [l.id, '', false];
+    const rm = l.id === 'PREVENTABLE' ? rmText(j.preventableRm) : l.id === 'NEEDS_REVIEW' ? rmText(j.reviewRm) + ' (upper bound)' : 'Not priced';
+    return [h('span', null, h('strong', null, name), h('br'), h('span', { class: 'sub' }, what)), String(l.pens), share(l.pens) + '%', priced ? rm : 'Not priced'];
+  });
+  rows.push([h('strong', null, 'All pens returned'), h('strong', null, String(total)), '100%', h('strong', null, rmText(j.preventableRm) + ' estimated preventable')]);
+  return [
+    h('section', { class: 'hero', 'aria-labelledby': 'hero-h' },
+      h('h2', { id: 'hero-h' }, 'Estimated preventable medicine loss, ' + monthName(j.month)),
+      h('p', { class: 'hero-rm' }, rmText(j.preventableRm)),
+      h('p', { class: 'hero-pens' }, 'From ' + pensText(by.PREVENTABLE || 0) + ' still in date, returned as no longer needed or for another reason'),
+      h('p', null, 'Needs review: ' + pensText(by.NEEDS_REVIEW || 0) + ' with an unreadable expiry date, up to ' + rmText(j.reviewRm) + ' more if all were in date.'),
+      h('p', { class: 'exclude' }, 'Not counted: ' + pensText(by.CLINICIAN || 0) + ' returned for side effects or a dose change. These are clinical decisions, not avoidable loss.')),
+    h('section', { class: 'basis', 'aria-labelledby': 'basis-h' },
+      h('h2', { id: 'basis-h' }, 'How this is worked out'),
+      h('ul', null,
+        h('li', null, 'Pens multiplied by ' + rmText(j.costPerPen) + ' each. Assumption: a flat placeholder price' + (j.costIsDefault ? ' (the program default, because COST_PER_PEN is missing)' : ' set in config.txt') + ', not a hospital, MOH or supplier price. Partly used pens count at the full price.'),
+        h('li', null, 'Expired pens that were never used are shown but not priced: the app does not record whether stock, prescribing or the patient caused it.'),
+        h('li', null, 'An estimate of medicine that left the pharmacy and came back unused. It is not money saved or recovered: returned medicine is never reissued.'),
+        h('li', null, 'Branch ' + j.branch + ', ' + period + '. Generated ' + j.generated + '. Voided records are left out.'))),
+    h('h2', null, 'Where the pens went'),
+    h('ul', { class: 'bars', 'aria-label': 'Pens by group, ' + total + ' in all' }, j.lines.filter(l => l.pens > 0).map(l =>
+      h('li', { class: 'barrow ' + l.id }, h('span', { class: 'barlabel' }, (IMPACT[l.id] || [l.id])[0]),
+        h('span', { class: 'bartrack', 'aria-hidden': 'true' }, Object.assign(h('span', { class: 'barfill' }), { style: 'width:' + share(l.pens) + '%' })),
+        h('span', { class: 'barnum' }, l.pens + ' (' + share(l.pens) + '%)')))),
+    table('Every pen returned in ' + monthName(j.month) + ' is in exactly one line. The lines add up to ' + total + '.', ['Group', 'Pens', 'Share', 'Estimate'], rows),
+    h('p', { class: 'sub' }, 'Branch totals only. This page never shows figures per pharmacist or per prescriber.'),
+    h('div', { class: 'actions no-print' }, button('Print summary', () => window.print(), 'primary'))
+  ];
 }
 
 function reportScreen() {
