@@ -74,6 +74,7 @@ Send `aiQuestionsShown:true` only if `source` was `ai`. It is stored only when `
 | `GET /api/staff/contractors` | | `{contractors:[...]}` | |
 | `GET /api/staff/reports/imports` | | `{files:[names in imports/]}` | |
 | `POST /api/staff/reports/monthly` | `{month?:"YYYY-MM", overwrite?}` | `{file, text}` | `exists` (409, with `text`) |
+| `POST /api/staff/reports/impact` | `{month?:"YYYY-MM"}` | `{month, generated, branch, costPerPen, costIsDefault, preventableRm, reviewRm, totalPens, lines:[{id, pens}], demo}`; lines are `PREVENTABLE`, `NEEDS_REVIEW`, `CLINICIAN`, `OTHER_REASON`, `EXPIRED_UNUSED`, `USED_UP`, `OTHER` and add up to `totalPens` (Java checks this); branch totals only; nothing is saved | the report routes' validation errors |
 | `POST /api/staff/reports/export` | `{month?, overwrite?}` | `{file, text}` | `exists` (with `text`) |
 | `POST /api/staff/reports/consolidate` | `{month?, files:[plain names], overwrite?}` | `{file, text}`; warnings are in the text; local data unchanged | `exists` (with `text`) |
 | `POST /api/staff/reports/summary` | `{month?, files?:[plain names]}`; with `files` (may be empty) it summarises the consolidated report, without it the monthly report | `{summary: text or null, warning}`; `null` means show "Summary unavailable" under the report | the report routes' validation errors; 403 `forbidden` |

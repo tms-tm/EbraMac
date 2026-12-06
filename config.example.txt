@@ -3,7 +3,10 @@ API_KEY=
 API_URL=https://api.ilmu.ai/v1/chat/completions
 MODEL=ilmu-glm-5.3
 BRANCH_ID=B101
+# ASSUMPTION: a flat placeholder price per pen, not a hospital or MOH price. Replace with the pharmacy's own figure.
 COST_PER_PEN=18.50
+# DEMO_DATA=true labels every staff page and printout as made-up sample data. Set false for real records.
+DEMO_DATA=true
 PENBODY_STREAM=PHARMACEUTICAL_PLASTIC_RECYCLING
 # FRONTEND picks what starts: WEB (browser screens) or CONSOLE. The Swing window needs the --gui flag.
 FRONTEND=WEB
@@ -17,3 +20,4 @@ SHARPS_CAPACITY=150
 PENBODY_CAPACITY=100
 # Patient languages a fluent speaker has checked (unchecked languages are hidden): en,bm,zh,ta
 CHECKED_LANGUAGES=en
+# For a demo of all four (bm, zh and ta are machine drafts awaiting native review): CHECKED_LANGUAGES=en,bm,zh,ta

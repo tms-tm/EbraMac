@@ -54,7 +54,7 @@ const TXT = {
   more_no: ["No, that's all", 'Tidak, itu sahaja', '不，就这些', 'இல்லை, அவ்வளவுதான்'],
   loose_q: ['How many loose needles do you have?', 'Berapa banyak jarum longgar yang anda ada?', '您有几根单独的针头？', 'தனியான ஊசிகள் எத்தனை உள்ளன?'],
   loose_q_only: ['How many needles do you have?', 'Berapa banyak jarum yang anda ada?', '您有几根针头？', 'உங்களிடம் எத்தனை ஊசிகள் உள்ளன?'],
-  loose_hint: ['A rough count is fine. Put needles in a hard container.', 'Anggaran pun boleh. Simpan jarum dalam bekas keras.', '大概数一下即可。请把针头放在硬容器里。', 'தோராயமாகக் கூறினாலும் போதும். ஊசிகளைக் கடினமான பெட்டியில் வையுங்கள்.'],
+  loose_hint: ['A rough count is fine. Keep needles in a closed hard container and tell the pharmacist.', 'Anggaran pun boleh. Simpan jarum dalam bekas keras yang bertutup dan beritahu ahli farmasi.', '大概数一下即可。请把针头放在有盖的硬容器里，并告诉药剂师。', 'தோராயமாகக் கூறினாலும் போதும். ஊசிகளை மூடிய கடினமான பெட்டியில் வைத்து, மருந்தாளரிடம் சொல்லுங்கள்.'],
   summary_title: ['Check your answers', 'Semak jawapan anda', '请核对您的答案', 'உங்கள் பதில்களைச் சரிபார்க்கவும்'],
   pens_n: ['Pens: {n}', 'Pen: {n}', '笔：{n} 支', 'பேனாக்கள்: {n}'],
   lbl_needle: ['Needle attached', 'Jarum dipasang', '装有针头', 'ஊசி பொருத்தப்பட்டது'],
@@ -74,14 +74,9 @@ const TXT = {
     '请把副作用告诉药剂师。不要自行停药或更改药物。请咨询开药的医生。',
     'பக்கவிளைவுகளைப் பற்றி மருந்தாளரிடம் சொல்லுங்கள். நீங்களாகவே மருந்தை நிறுத்தவோ மாற்றவோ வேண்டாம். உங்களுக்கு மருந்து எழுதிய மருத்துவரிடம் கேளுங்கள்.'
   ],
-  guidance: [
-    'Keep needles in a hard container. Give everything to the pharmacist.',
-    'Simpan jarum dalam bekas keras. Serahkan semuanya kepada ahli farmasi.',
-    '请把针头放在硬容器里，并把所有东西交给药剂师。',
-    'ஊசிகளைக் கடினமான பெட்டியில் வையுங்கள். எல்லாவற்றையும் மருந்தாளரிடம் கொடுங்கள்.'
-  ],
-  done_title: ['Your visit number', 'Nombor lawatan anda', '您的就诊号码', 'உங்கள் வருகை எண்'],
-  done_give: ['Please give this number to the pharmacist', 'Sila berikan nombor ini kepada ahli farmasi', '请把这个号码交给药剂师', 'இந்த எண்ணை மருந்தாளரிடம் கொடுங்கள்'],
+  guidance: ['Do not put needles in the pen box. If you brought needles, tell the pharmacist.', 'Jangan masukkan jarum ke dalam kotak pen. Jika anda membawa jarum, beritahu ahli farmasi.', '请不要把针头放进注射笔回收箱。如果您带了针头，请告诉药剂师。', 'ஊசிகளைப் பேனா பெட்டியில் போடாதீர்கள். ஊசிகளைக் கொண்டு வந்திருந்தால், மருந்தாளரிடம் சொல்லுங்கள்.'],
+  done_title: ['Your number', 'Nombor anda', '您的号码', 'உங்கள் எண்'],
+  done_give: ['Show this number to the pharmacist.', 'Tunjukkan nombor ini kepada ahli farmasi.', '请把这个号码给药剂师看。', 'இந்த எண்ணை மருந்தாளரிடம் காட்டுங்கள்.'],
   done_btn: ['Done', 'Selesai', '完成', 'முடிந்தது'],
   remove: ['Remove', 'Buang', '删除', 'நீக்கு'],
   remove_title: ['Remove these pens?', 'Buang pen ini?', '删除这些笔？', 'இந்தப் பேனாக்களை நீக்கவா?'],
@@ -95,8 +90,47 @@ const TXT = {
   confirm_yes: ['Yes, start over', 'Ya, mula semula', '是，重新开始', 'ஆம், மீண்டும் தொடங்கு'],
   confirm_no: ['No, go back', 'Tidak, kembali', '否，返回', 'இல்லை, திரும்பு'],
   idle_title: ['Are you still there?', 'Adakah anda masih di situ?', '您还在吗？', 'நீங்கள் இன்னும் இருக்கிறீர்களா?'],
-  idle_text: ['This screen will go back to the start soon.', 'Skrin ini akan kembali ke permulaan tidak lama lagi.', '本屏幕即将返回开始页面。', 'இந்தத் திரை விரைவில் தொடக்கத்திற்குத் திரும்பும்.'],
-  idle_cont: ['Continue', 'Teruskan', '继续', 'தொடர்க'],
+  idle_text: ['For privacy, this screen will clear soon.', 'Untuk privasi, skrin ini akan dikosongkan tidak lama lagi.', '为保护隐私，本屏幕即将清除。', 'தனியுரிமைக்காக, இந்தத் திரை விரைவில் அழிக்கப்படும்.'],
+  idle_cont: ['I need more time', 'Saya perlukan masa lagi', '我需要更多时间', 'எனக்கு இன்னும் நேரம் வேண்டும்'],
+  prep_title: ['First, take the needle off', 'Mula-mula, tanggalkan jarum', '请先取下针头', 'முதலில் ஊசியைக் கழற்றுங்கள்'],
+  prep_text: [
+    'Unscrew the needle at home and put it in your sharps container. Bring the pen without the needle.',
+    'Pusing dan tanggalkan jarum di rumah, kemudian masukkan ke dalam bekas benda tajam anda. Bawa pen tanpa jarum.',
+    '请在家里拧下针头，放进您的利器盒。只带回不带针头的注射笔。',
+    'வீட்டிலேயே ஊசியைத் திருகிக் கழற்றி, கூர்மையான பொருள் பெட்டியில் போடுங்கள். ஊசி இல்லாமல் பேனாவைக் கொண்டு வாருங்கள்.'
+  ],
+  prep_except: [
+    'Needle still on? That is OK. Keep the cap on and show the pen to the pharmacist.',
+    'Jarum masih ada? Tidak mengapa. Biarkan penutup dipasang dan tunjukkan pen kepada ahli farmasi.',
+    '针头还在笔上？没关系。请盖好针帽，把笔拿给药剂师看。',
+    'ஊசி இன்னும் உள்ளதா? பரவாயில்லை. மூடியைப் போட்டு வைத்து, பேனாவை மருந்தாளரிடம் காட்டுங்கள்.'
+  ],
+  needle_hint: [
+    'Best is no needle. If one is still on, choose Yes.',
+    'Terbaik tanpa jarum. Jika masih ada, pilih Ya.',
+    '最好不带针头。如果还在笔上，请选“是”。',
+    'ஊசி இல்லாமல் இருப்பது சிறந்தது. இன்னும் இருந்தால், ஆம் என்பதைத் தேர்ந்தெடுங்கள்.'
+  ],
+  attached_note: [
+    'Some pens still have a needle. Keep the cap on. Do not put them in the return box. Show them to the pharmacist.',
+    'Sesetengah pen masih ada jarum. Biarkan penutup dipasang. Jangan masukkan ke dalam kotak pemulangan. Tunjukkan kepada ahli farmasi.',
+    '有些笔还装着针头。请盖好针帽，不要放进回收箱，拿给药剂师看。',
+    'சில பேனாக்களில் இன்னும் ஊசி உள்ளது. மூடியைப் போட்டு வையுங்கள். திருப்பித் தரும் பெட்டியில் போடாதீர்கள். மருந்தாளரிடம் காட்டுங்கள்.'
+  ],
+  receipt_head: ['PenReturn ticket', 'Tiket PenReturn', 'PenReturn 号码单', 'PenReturn சீட்டு'],
+  receipt_note: [
+    'No name or IC number is kept with this ticket.',
+    'Tiada nama atau nombor kad pengenalan disimpan bersama tiket ini.',
+    '此号码单不保存姓名或身份证号码。',
+    'இந்தச் சீட்டுடன் பெயரோ அடையாள அட்டை எண்ணோ சேமிக்கப்படுவதில்லை.'
+  ],
+  idle_text_done: [
+    'Has the pharmacist seen your number? For privacy, this screen will clear soon.',
+    'Sudahkah ahli farmasi melihat nombor anda? Untuk privasi, skrin ini akan dikosongkan tidak lama lagi.',
+    '药剂师看到您的号码了吗？为保护隐私，本屏幕即将清除。',
+    'மருந்தாளர் உங்கள் எண்ணைப் பார்த்தாரா? தனியுரிமைக்காக, இந்தத் திரை விரைவில் அழிக்கப்படும்.'
+  ],
+  idle_clear: ['Clear the screen now', 'Kosongkan skrin sekarang', '立即清除屏幕', 'இப்போதே திரையை அழி'],
   ask_btn: ['Ask a question', 'Tanya soalan', '提问', 'கேள்வி கேளுங்கள்'],
   chat_title: ['Ask a question', 'Tanya soalan', '提问', 'கேள்வி கேளுங்கள்'],
   chat_hint: [
@@ -141,7 +175,8 @@ const TXT = {
 
 const QS = new URLSearchParams(location.search);
 const secs = (k, d) => (+QS.get(k) > 0 ? +QS.get(k) : d) * 1000;
-const WARN_MS = secs('warn', 60), RESET_MS = secs('reset', 30), DONE_MS = secs('done', 60);
+// ASSUMPTIONS to test with older volunteers: 90s before the warning, 30s of warning, 120s on the ticket screen.
+const WARN_MS = secs('warn', 90), RESET_MS = secs('reset', 30), DONE_MS = secs('done', 120);
 const MAX_GROUPS = 5;
 
 let allowed = ['en'];
@@ -149,7 +184,7 @@ let chatLangs = []; // from the server; the chatbot is English and Bahasa Melayu
 let micLangs = []; // from the server; voice is English and Bahasa Melayu only
 let S, nav;
 let sid = 0; // bumped on every reset so late network replies are ignored
-let doneTimer, idleWarned = false;
+let idleWarned = false;
 
 function fresh(lang) {
   sid++;
@@ -185,6 +220,35 @@ function tick() {
   for (const [k, v] of [['d', 'M4 12.5l5.5 5.5L20 6.5'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '3.5'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round']]) p.setAttribute(k, v);
   s.append(p);
   return s;
+}
+/* Line icons (no emoji). Fixed markup written here, never built from data. */
+const ICON = {
+  // a pen with its needle unscrewed and set apart
+  needleoff: '<path d="M8 40l16-16 8 8-16 16H8z" stroke-width="3.5"/><path d="M24 24l6-6 8 8-6 6" stroke-width="3.5"/><path d="M42 14l4-4m2 6l6-6" stroke-width="3.5"/><path d="M40 8l16 16" stroke-width="2.5" stroke-dasharray="3 4"/>',
+  warn: '<path d="M32 8L4 56h56z" stroke-width="5"/><path d="M32 26v14M32 47v1" stroke-width="6"/>',
+  info: '<circle cx="32" cy="32" r="26" stroke-width="5"/><path d="M32 29v17M32 19v1" stroke-width="6"/>',
+  lang: '<circle cx="32" cy="32" r="26" stroke-width="4.5"/><path d="M6 32h52M32 6c-10 12-10 40 0 52M32 6c10 12 10 40 0 52" stroke-width="4"/>'
+};
+/* The mascot, "Kapi": a capped pen with a face. A few still poses on a few screens; decoration only (aria-hidden),
+   never animated, and no screen depends on it. */
+const POSE = { start: 'hello', mode: 'point', success: 'done' };
+const ARMS = {
+  hello: '<path class="m-line" d="M86 64q16-4 18-26"/><path class="m-line" d="M34 68q-10 8-10 22"/>',
+  point: '<path class="m-line" d="M34 64H10"/><circle class="m-hand" cx="9" cy="64" r="5"/><path class="m-line" d="M86 68q10 8 10 22"/>',
+  done: '<path class="m-line" d="M34 68q-10 8-10 22"/><path class="m-line" d="M86 68q10 8 10 22"/><circle class="m-badge" cx="96" cy="96" r="17"/><path class="m-tick" d="M88 96l6 6 11-12"/>'
+};
+function mascot(pose) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = '<svg class="mascot" viewBox="0 0 120 120" aria-hidden="true" focusable="false">' +
+    '<rect class="m-cap" x="40" y="10" width="40" height="26" rx="10"/><rect class="m-body" x="34" y="30" width="52" height="80" rx="22"/>' +
+    '<rect class="m-face" x="42" y="44" width="36" height="30" rx="12"/><circle class="m-eye" cx="53" cy="57" r="3.6"/><circle class="m-eye" cx="67" cy="57" r="3.6"/>' +
+    '<path class="m-smile" d="M53 65q7 6 14 0"/>' + ARMS[pose] + '</svg>';
+  return tpl.content.firstChild;
+}
+function icon(name, size) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = '<svg class="ico" viewBox="0 0 64 64" width="' + (size || 32) + '" height="' + (size || 32) + '" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">' + ICON[name] + '</svg>';
+  return tpl.content.firstChild;
 }
 // data-opt is the option id the server's voice tables use (SpeechMatcher)
 const choice = (label, selected, onclick, opt) =>
@@ -235,8 +299,14 @@ view.start = () => {
   return c;
 };
 
+/* Teach the norm first: needle off at home. An attached needle is a handled exception, never a rule broken. */
+const prepCard = () => h('section', { class: 'prep', 'aria-labelledby': 'prep-h' },
+  icon('needleoff', 64), h('h2', { id: 'prep-h' }, t('prep_title')), h('p', null, t('prep_text')),
+  h('p', { class: 'except' }, t('prep_except')));
+
 view.mode = () => [
   h1(t('mode_title')),
+  prepCard(),
   h('div', { class: 'stack' },
     choice(t('mode_pens'), false, () => { S.needleOnly = false; newGroup(); }, 'pens'),
     choice(t('mode_needles'), false, () => { S.needleOnly = true; S.groups = []; S.looseNeedles = null; S.loose = 1; go('loose'); }, 'needles'))
@@ -244,7 +314,7 @@ view.mode = () => [
 
 view.needle = e => {
   loadDraft(e.gi);
-  return [kicker(e.gi), h1(t('needle_q')),
+  return [kicker(e.gi), h1(t('needle_q')), h('p', { class: 'hint' }, t('needle_hint')),
     h('div', { class: 'stack' }, [['YES', 'yes'], ['NO', 'no'], ['UNSURE', 'unsure']].map(([v, k]) =>
       choice(t(k), S.draft.needle === v, () => { S.draft.needle = v; go('count', e.gi); }, v)))];
 };
@@ -389,16 +459,22 @@ view.summary = () => {
     h('dl', null, h('dt', null, t(nk)), h('dd', null, String(S.looseNeedles || 0))),
     h('button', { type: 'button', class: 'btn', onclick: () => { S.loose = S.looseNeedles || 0; go('loose'); }, 'aria-label': t('change') + ': ' + t(nk) }, t('change'))));
   return [takeErr(), h1(t('summary_title')), h('ul', { class: 'rows' }, rows),
-    S.groups.some(g => g.reason === 'SIDE_EFFECTS') && h('p', { class: 'note', role: 'note' }, t('side_notice')),
-    h('p', { class: 'note plain' }, t('guidance')),
+    S.groups.some(g => g.needle === 'YES') && h('p', { class: 'note', role: 'note' }, icon('warn', 32), h('span', null, t('attached_note'))),
+    S.groups.some(g => g.reason === 'SIDE_EFFECTS') && h('p', { class: 'note', role: 'note' }, icon('info', 32), h('span', null, t('side_notice'))),
+    h('p', { class: 'note plain' }, icon('info', 32), h('span', null, t('guidance'))),
     h('button', { type: 'button', class: 'btn primary', id: 'submit', 'data-opt': 'submit', onclick: submitVisit }, t('submit'))];
 };
 
+/* The anonymous ticket: only the day's number, the date and what to do. Nothing about the pens is repeated here. */
 view.success = () => [
-  h1(t('done_title')),
-  h('p', { class: 'visit' }, S.visitNo),
-  h('p', null, t('done_give')),
-  h('p', { class: 'note plain' }, t('guidance')),
+  h('div', { class: 'ticket' }, h('section', { class: 'receipt', 'aria-labelledby': 'tk' },
+    h('p', { class: 'r-head' }, t('receipt_head') + ', ' + new Date().toLocaleDateString(HTML_LANG[S.lang], { day: 'numeric', month: 'long', year: 'numeric' })),
+    h('h1', { id: 'tk', tabindex: '-1' }, t('done_title')),
+    h('p', { class: 'visit' }, S.visitNo),
+    h('p', { class: 'give' }, t('done_give')),
+    h('hr'),
+    h('p', { class: 'small' }, t('guidance')),
+    h('p', { class: 'small hint', style: 'margin-top:12px' }, t('receipt_note')))),
   h('button', { type: 'button', class: 'btn primary', 'data-opt': 'done', onclick: resetAll }, t('done_btn'))
 ];
 
@@ -412,7 +488,7 @@ function openChat() {
 function chatReply(r) {
   const urgent = r.kind === 'urgent';
   return h('section', { id: 'reply', tabindex: '-1', class: urgent ? 'alert' : 'note plain' },
-    h('h2', null, urgent ? '⚠ ' + t('chat_urgent') : t('chat_answer')),
+    h('h2', null, urgent ? [icon('warn', 32), t('chat_urgent')] : t('chat_answer')),
     h('p', null, r.text),
     r.placard ? h('div', { class: 'placard' }, r.placard) : null);
 }
@@ -465,9 +541,10 @@ function show(keepIdle) {
   else if (rec && rec.lang !== REC_LANG[S.lang]) { pauseRec(); listen(); }
   document.documentElement.lang = HTML_LANG[S.lang];
   const canAsk = chatLangs.includes(S.lang) && !['start', 'chat', 'success', 'fail'].includes(e.n);
-  const main = h('main', { class: 'wrap' }, h('div', { class: 'head' }, h('p', { class: 'brand' }, 'PenReturn'),
-    canAsk && h('button', { type: 'button', class: 'btn ask', onclick: openChat }, t('ask_btn'))), micHere() && voiceBox(), view[e.n](e));
-  document.getElementById('app').replaceChildren(main);
+  const band = h('header', { class: 'band' }, h('div', { class: 'band-in' }, h('p', { class: 'brand' }, 'PenReturn'),
+    canAsk && h('button', { type: 'button', class: 'btn ask', onclick: openChat }, t('ask_btn'))));
+  const main = h('main', { class: POSE[e.n] ? 'wrap has-mascot' : 'wrap' }, POSE[e.n] && mascot(POSE[e.n]), micHere() && voiceBox(), view[e.n](e));
+  document.getElementById('app').replaceChildren(band, main);
   const bar = document.getElementById('bar');
   bar.replaceChildren();
   const ended = e.n === 'success' || e.n === 'fail';
@@ -475,13 +552,12 @@ function show(keepIdle) {
   if (e.n === 'start') endStaffSession();
   if (e.n !== 'start') {
     if (e.n !== 'success') bar.append(h('button', { type: 'button', class: 'btn', onclick: back }, t('back')));
+    if (allowed.length > 1 && !ended) bar.append(h('button', { type: 'button', class: 'btn', onclick: askLang }, icon('lang', 28), t('lang_label')));
     bar.append(h('button', { type: 'button', class: 'btn', 'data-opt': 'start_over', onclick: ended ? resetAll : askHome }, t('home')));
   }
   const heading = main.querySelector('h1');
   if (heading) heading.focus({ preventScroll: true });
   window.scrollTo(0, 0);
-  clearTimeout(doneTimer);
-  if (e.n === 'success') doneTimer = setTimeout(resetAll, DONE_MS);
   if (keepIdle !== true) bump();
 }
 
@@ -522,6 +598,12 @@ function askRemove(i) {
       go('summary');
     } }]);
 }
+/* Language can change at any step; the answers stay. */
+function askLang() {
+  showModal('lang', t('lang_label'), '', allowed.map(l => ({ opt: 'lang_' + l, label: LANG_NAME[l], fn: () => {
+    S.lang = l; hideModal(); show();
+  } })));
+}
 function askHome() {
   showModal('confirm', t('confirm_title'), t('confirm_text'), [
     { opt: 'confirm_no', label: t('confirm_no'), fn: () => { hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); } },
@@ -544,20 +626,27 @@ function syncIdle() {
   const p = (speaking && speechHolds) || hearing;
   if (p === idlePaused) return;
   idlePaused = p;
-  if (!p) return runIdle();
+  if (!p) { idleLeft = Math.max(idleLeft, 3000); return runIdle(); } // a moment to act after the voice stops
   clearTimeout(idleTimer);
   if (idleFn) idleLeft -= Date.now() - idleFrom;
 }
+/* Why it resets: a half-finished return must not be finished by the next person at a shared counter, and the
+   ticket screen shows that someone returned insulin pens. The warning is spoken (where the browser has a voice for
+   the language) and its countdown stands still while it speaks. */
 function bump() {
   if (idleWarned) return;
   const n = nav[nav.length - 1].n;
-  if (n === 'success') return armIdle(0, null);
   // the start page has nothing to clear, but an unattended mic is still switched off
   if (n === 'start') return armIdle(WARN_MS + RESET_MS, mic ? micOff : null);
-  armIdle(WARN_MS, () => {
+  const done = n === 'success';
+  armIdle(done ? DONE_MS : WARN_MS, () => {
     idleWarned = true;
-    showModal('idle', t('idle_title'), t('idle_text'), [{ opt: 'continue', label: t('idle_cont'), fn: () => { idleWarned = false; hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); bump(); } }]);
+    const text = t(done ? 'idle_text_done' : 'idle_text');
+    showModal('idle', t('idle_title'), text, [
+      { opt: 'continue', label: t('idle_cont'), fn: () => { idleWarned = false; hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); bump(); } },
+      { opt: 'start_over', label: t('idle_clear'), fn: resetAll }]);
     armIdle(RESET_MS, resetAll);
+    speak(t('idle_title') + ' ' + text + ' ' + t('idle_cont') + '.');
   });
 }
 ['pointerdown', 'pointermove', 'keydown', 'input', 'wheel', 'touchstart'].forEach(ev => document.addEventListener(ev, bump, { passive: true }));
@@ -567,7 +656,7 @@ function bump() {
    No audio or text is kept. Everything works by touch without any of this. ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const REC_LANG = { en: 'en-US', bm: 'ms-MY' };
-const TTS_LANG = { en: 'en', bm: 'ms' };
+const TTS_LANG = { en: 'en', bm: 'ms', zh: 'zh', ta: 'ta' }; // reading aloud only; listening stays en and bm
 const TAP_ONLY = ['submit', 'start_over', 'done', 'confirm_yes', 'remove_yes'];
 let mic = false, rec = null, speaking = false, hearing = false, hearTimer, speakTimer, utterance = 0;
 let modalKind = null, pending = null, setStep = null, viewNo = 0, askingView = -1;
@@ -683,7 +772,7 @@ function stopSpeaking() {
 /* The screen's question, rows and options, as shown. */
 function screenText() {
   const r = root(), parts = [];
-  for (const el of r.querySelectorAll('h1, h2, .visit, .kicker, #md, .rows dt, .rows dd, .note:not(#reply), #reply p, .placard, [data-opt]')) {
+  for (const el of r.querySelectorAll('h1, h2, .visit, .give, .kicker, .prep p, #md, .rows dt, .rows dd, .note:not(#reply), #reply p, .placard, [data-opt]')) {
     if (!el.disabled) parts.push(el.textContent.replace(/[.\s]+$/, ''));
   }
   if (!modalOpen() && setStep) parts.push(r.querySelector('.num').value, t('v_say_number'));

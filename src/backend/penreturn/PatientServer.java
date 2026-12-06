@@ -405,6 +405,7 @@ public class PatientServer {
         if (name.endsWith(".png")) return "image/png";
         if (name.endsWith(".svg")) return "image/svg+xml";
         if (name.endsWith(".webp")) return "image/webp";
+        if (name.endsWith(".woff2")) return "font/woff2";
         if (name.endsWith(".mp4")) return "video/mp4";
         if (name.endsWith(".webm")) return "video/webm";
         return "application/octet-stream";

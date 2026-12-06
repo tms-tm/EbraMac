@@ -173,7 +173,7 @@ class StaffApi {
             staff = s;
             lastUsed = app.clock.getAsLong();
             return ok("\"token\":" + q(token) + ",\"staff\":{\"staffId\":" + q(s.getStaffId()) + ",\"name\":" + q(s.getName())
-                    + ",\"role\":" + q(s.getRole()) + ",\"permissions\":" + strings(s.menuItems()) + "}");
+                    + ",\"role\":" + q(s.getRole()) + ",\"permissions\":" + strings(s.menuItems()) + "},\"demo\":" + app.isDemoData());
         }
     }
 
@@ -258,6 +258,20 @@ class StaffApi {
             case "POST reports/monthly": {
                 MonthlyReport r = app.monthlyReport(s, body.str("month", ""), today);
                 return save(r.getFileName(), r.generate(), body.bool("overwrite", false));
+            }
+            case "POST reports/impact": { // figures only; nothing is saved
+                MonthlyReport r = app.monthlyReport(s, body.str("month", ""), today);
+                int[] pens = r.impact();
+                StringBuilder lines = new StringBuilder("[");
+                for (int i = 0; i < MonthlyReport.IMPACT_LINES.length; i++)
+                    lines.append(i == 0 ? "" : ",").append("{\"id\":").append(q(MonthlyReport.IMPACT_LINES[i])).append(",\"pens\":").append(pens[i]).append('}');
+                lines.append(']');
+                double cost = r.getCostPerPen();
+                return ok("\"month\":" + q(r.getMonth()) + ",\"generated\":" + q(r.getGeneratedDate()) + ",\"branch\":" + q(app.getBranchId())
+                        + ",\"costPerPen\":" + q(String.format(java.util.Locale.ROOT, "%.2f", cost)) + ",\"costIsDefault\":" + r.isCostDefault()
+                        + ",\"preventableRm\":" + q(String.format(java.util.Locale.ROOT, "%.2f", pens[0] * cost))
+                        + ",\"reviewRm\":" + q(String.format(java.util.Locale.ROOT, "%.2f", pens[1] * cost))
+                        + ",\"totalPens\":" + pens[pens.length - 1] + ",\"lines\":" + lines + ",\"demo\":" + app.isDemoData());
             }
             case "POST reports/export": {
                 String month = body.str("month", "");
