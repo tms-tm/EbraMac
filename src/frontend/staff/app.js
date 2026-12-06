@@ -229,37 +229,49 @@ function loginScreen(message) {
   focusOn(id);
 }
 
-/* Menus follow the permissions the server sent. */
+/* Menus follow the permissions the server sent. Items: [key, label, open, group]. */
 const can = p => !!staff && staff.permissions.includes(p);
 function menu() {
   const items = [];
-  if (can('complete')) items.push(['home', 'Dashboard', () => pharmacistHome()], ['walkin', 'New walk-in', walkin], ['search', 'Search returns', searchScreen], ['containers', 'Containers', containersScreen]);
+  if (can('complete')) items.push(['home', 'Dashboard', () => pharmacistHome(), 'Returns'], ['walkin', 'New walk-in', walkin, 'Returns'],
+    ['search', 'Search returns', searchScreen, 'Returns'], ['containers', 'Containers', containersScreen, 'Containers']);
   else if (can('containers')) {
-    items.push(['home', 'Dashboard', managerHome], ['containers', 'Containers', containersScreen]);
-    if (can('pickup')) items.push(['pickup', 'Record pickup', pickupScreen]);
-    if (can('history')) items.push(['history', 'Pickup history', historyScreen]);
-    if (can('search')) items.push(['search', 'Search returns', searchScreen]);
-    if (can('report')) items.push(['impact', 'Impact', impactScreen], ['report', 'Monthly report', reportScreen]);
-    if (can('export')) items.push(['export', 'Export and consolidation', exportScreen]);
+    items.push(['home', 'Dashboard', managerHome, 'Overview'], ['containers', 'Containers', containersScreen, 'Containers']);
+    if (can('pickup')) items.push(['pickup', 'Record pickup', pickupScreen, 'Containers']);
+    if (can('history')) items.push(['history', 'Pickup history', historyScreen, 'Containers']);
+    if (can('search')) items.push(['search', 'Search returns', searchScreen, 'Returns']);
+    if (can('report')) items.push(['impact', 'Impact', impactScreen, 'Reports'], ['report', 'Monthly report', reportScreen, 'Reports']);
+    if (can('export')) items.push(['export', 'Export and consolidation', exportScreen, 'Reports']);
   }
-  if (can('kpi')) items.push(['home', 'Key figures', kpiScreen]);
-  if (can('staff')) items.push(['staff', 'Staff accounts', () => staffScreen()]);
-  if (can('ailog')) items.push(['ailog', 'AI log', () => aiLogScreen(1)]);
-  if (can('integrity')) items.push(['integrity', 'File integrity', integrityScreen]);
-  if (can('config')) items.push(['config', 'Configuration', configScreen]);
+  if (can('kpi')) items.push(['home', 'Key figures', kpiScreen, 'Overview']);
+  if (can('staff')) items.push(['staff', 'Staff accounts', () => staffScreen(), 'Administration']);
+  if (can('ailog')) items.push(['ailog', 'AI log', () => aiLogScreen(1), 'Administration']);
+  if (can('integrity')) items.push(['integrity', 'File integrity', integrityScreen, 'Administration']);
+  if (can('config')) items.push(['config', 'Configuration', configScreen, 'Administration']);
   return items;
 }
+/* Header across the top, menu down the side (a strip under the header on narrow screens), grouped by task. */
 function drawTop(current) {
   const top = document.getElementById('top');
+  document.body.classList.toggle('signed-in', !!staff);
   if (!staff) return top.replaceChildren();
+  const groups = [];
+  for (const it of menu()) {
+    const g = groups.find(x => x.name === it[3]);
+    if (g) g.items.push(it); else groups.push({ name: it[3], items: [it] });
+  }
   top.replaceChildren(
     h('div', { class: 'band' }, h('div', { class: 'topline' },
-      h('p', { class: 'brand' }, 'PenReturn staff'),
-      h('p', { class: 'who' }, staff.name + ', ' + word(ROLE, staff.role) + ' (' + staff.staffId + ')'),
-      button('Log out', () => logout('You have logged out.')))),
+      h('p', { class: 'brand' }, 'PenReturn', h('span', null, 'Staff')),
+      h('p', { class: 'who' }, h('strong', null, staff.name), ' ' + word(ROLE, staff.role) + ', ' + staff.staffId),
+      button('Log out', () => logout('You have logged out.'), 'quiet'))),
     demo ? h('p', { class: 'demo', role: 'note' }, 'Sample data: made up for demonstration. No real patients, staff or prices.') : null,
-    h('nav', { 'aria-label': 'Staff menu' }, h('ul', null, menu().map(([key, label, go]) =>
-      h('li', null, button(label, go, '', { 'aria-current': key === current ? 'page' : null }))))));
+    h('nav', { 'aria-label': 'Staff menu' }, groups.map(g => h('div', { class: 'navgroup' },
+      h('p', { class: 'navhead', 'aria-hidden': 'true' }, g.name),
+      h('ul', null, g.items.map(([key, label, go]) =>
+        h('li', null, h('button', { type: 'button', class: 'navitem', onclick: go, 'aria-current': key === current ? 'page' : null }, label))))))));
+  const now = top.querySelector('.navitem[aria-current]'); // on narrow screens the menu is a strip that scrolls sideways
+  if (now) now.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 const home = () => { const m = menu(); if (m.length) m[0][2](); else screen(null, 'No screens', h('p', null, 'This account has no staff screens.')); };
 

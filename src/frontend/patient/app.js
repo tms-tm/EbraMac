@@ -137,6 +137,11 @@ const TXT = {
     'மருந்தாளர் உங்கள் எண்ணைப் பார்த்தாரா? தனியுரிமைக்காக, இந்தத் திரை விரைவில் அழிக்கப்படும்.'
   ],
   idle_clear: ['Clear the screen now', 'Kosongkan skrin sekarang', '立即清除屏幕', 'இப்போதே திரையை அழி'],
+  step_n: ['Step {n} of 4', 'Langkah {n} daripada 4', '第 {n} 步，共 4 步', 'படி {n} / 4'],
+  st_pens: ['Your pens', 'Pen anda', '您的注射笔', 'உங்கள் பேனாக்கள்'],
+  st_needles: ['Needles', 'Jarum', '针头', 'ஊசிகள்'],
+  st_check: ['Check', 'Semak', '核对', 'சரிபார்ப்பு'],
+  st_number: ['Your number', 'Nombor anda', '您的号码', 'உங்கள் எண்'],
   snd_btn: ['Sound', 'Bunyi', '声音', 'ஒலி'],
   snd_title: ['Sound and words', 'Bunyi dan perkataan', '声音和文字', 'ஒலியும் சொற்களும்'],
   snd_blips: ['Soft sounds', 'Bunyi lembut', '轻柔提示音', 'மென்மையான ஒலிகள்'],
@@ -321,6 +326,12 @@ function resetAll() { micOff(); snd = SND0; still = STILL0; fresh(allowed.includ
 
 /* ---------- screens ---------- */
 const view = {};
+/* The same four steps every time, so the patient can see how far there is to go. */
+const STEP = { mode: 1, needle: 1, count: 1, state: 1, year: 1, month: 1, reason: 1, more: 1, loose: 2, summary: 3 };
+const STEPS = ['st_pens', 'st_needles', 'st_check', 'st_number'];
+const progress = n => h('div', { class: 'progress' },
+  h('ol', { 'aria-hidden': 'true' }, STEPS.map((_, i) => h('li', { class: i + 1 < n ? 'done' : i + 1 === n ? 'now' : null }))),
+  h('p', null, t('step_n', { n }) + ': ' + t(STEPS[n - 1])));
 const kicker = gi => h('p', { class: 'kicker' }, t('set_n', { n: gi + 1 }));
 const h1 = text => h('h1', { tabindex: '-1' }, text);
 function takeErr() { const m = S.err; S.err = ''; return m ? h('p', { class: 'alert', role: 'alert' }, m) : null; }
@@ -584,10 +595,12 @@ function show(keepIdle) {
   const canAsk = chatLangs.includes(S.lang) && !['start', 'chat', 'success', 'fail'].includes(e.n);
   const band = h('header', { class: 'band' }, h('div', { class: 'band-in' }, h('p', { class: 'brand' }, 'PenReturn'),
     h('div', { class: 'tools' },
+      micHere() && h('button', { type: 'button', class: 'btn ask', id: 'mic', 'aria-pressed': mic ? 'true' : 'false', 'aria-describedby': 'vnote', onclick: toggleMic }, t(mic ? 'v_stop' : 'v_start')),
       h('button', { type: 'button', class: 'btn ask', onclick: askSound }, icon(snd === 'off' ? 'mute' : 'sound', 28), t('snd_btn') + ': ' + t('snd_' + snd + '_s')),
       canAsk && h('button', { type: 'button', class: 'btn ask', onclick: openChat }, t('ask_btn')))));
   const main = h('main', { class: 'wrap' }, micHere() && voiceBox(), view[e.n](e));
   if (POSE[e.n] && e.n !== 'success') main.prepend(scene(main, POSE[e.n], e.n === 'start'));
+  if (STEP[e.n]) main.prepend(progress(STEP[e.n]));
   if (snd === 'voice' && !voiceFor(S.lang)) {
     const n = h('p', { class: 'note plain novoice', role: 'note' }, icon('info', 32), h('span', null, t('snd_novoice', { lang: LANG_NAME[S.lang] })));
     const sc = main.querySelector('.scene');
@@ -850,10 +863,10 @@ const root = () => document.getElementById(modalOpen() ? 'modal' : 'app');
 // the bar's Start over button counts too (success and fail screens)
 const optButton = id => root().querySelector('[data-opt="' + id + '"]') || (modalOpen() ? null : document.querySelector('#bar [data-opt="' + id + '"]'));
 
+/* The mic button sits in the header; this holds what voice has to say on the page. */
 function voiceBox() {
   return h('div', { class: 'voice' },
-    h('button', { type: 'button', class: 'btn', id: 'mic', 'aria-pressed': mic ? 'true' : 'false', onclick: toggleMic }, t(mic ? 'v_stop' : 'v_start')),
-    h('p', { class: 'hint' }, t('v_note')),
+    h('p', { class: 'hint', id: 'vnote', hidden: !mic }, t('v_note')),
     h('p', { id: 'vmsg', class: 'vmsg', role: 'status' }, mic ? t('v_listening') : ''),
     h('div', { id: 'vpick' }));
 }
@@ -862,6 +875,8 @@ function paintMic() {
   if (!b) return;
   b.textContent = t(mic ? 'v_stop' : 'v_start');
   b.setAttribute('aria-pressed', mic ? 'true' : 'false');
+  const n = document.getElementById('vnote');
+  if (n) n.hidden = !mic;
 }
 function voiceMsg(text, urgent) {
   const el = document.getElementById(modalOpen() ? 'mmsg' : 'vmsg');
