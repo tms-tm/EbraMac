@@ -29,3 +29,6 @@ data/pending.txt
 data/*.bak
 data/*.tmp
 *.bad-*
+# Other stuff
+GRILLME.md
+DESIGN.md
