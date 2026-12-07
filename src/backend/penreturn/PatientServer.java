@@ -39,6 +39,8 @@ public class PatientServer {
     private final FileManager fileManager;
     private final File webRoot;
     private final int port;
+    /** "" on the counter computer; a demo host's domain (PUBLIC_HOST in config.txt) when it is put online. */
+    private final String publicHost;
     private HttpServer server;
     private final Chatbot chatbot;
     private final SpeechMatcher matcher;
@@ -50,6 +52,7 @@ public class PatientServer {
         this.matcher = new SpeechMatcher(app);
         this.fileManager = app.getFileManager();
         this.port = port;
+        this.publicHost = fileManager.getConfig("PUBLIC_HOST", "").trim().toLowerCase();
         File w = new File("src" + File.separator + "frontend" + File.separator + "patient");
         if (!w.isDirectory()) w = new File(".." + File.separator + "src" + File.separator + "frontend" + File.separator + "patient");
         this.webRoot = w.getAbsoluteFile();
@@ -57,7 +60,9 @@ public class PatientServer {
 
     public void start() throws IOException {
         // The patient screen runs on the pharmacy computer itself: reachable from this machine only.
-        server = HttpServer.create(new InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), port), 0);
+        // A public demo host (PUBLIC_HOST) listens on every interface behind the host's HTTPS proxy.
+        server = HttpServer.create(publicHost.isEmpty() ? new InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), port)
+                : new InetSocketAddress(port), 0);
         pool = java.util.concurrent.Executors.newFixedThreadPool(8);
         server.setExecutor(pool);
         server.createContext("/api/state", this::handleState);
@@ -127,8 +132,10 @@ public class PatientServer {
         int p = getPort();
         String host = ex.getRequestHeaders().getFirst("Host");
         String origin = ex.getRequestHeaders().getFirst("Origin");
-        boolean hostOk = host != null && (host.equalsIgnoreCase("localhost:" + p) || host.equals("127.0.0.1:" + p));
-        boolean originOk = origin == null || origin.equalsIgnoreCase("http://localhost:" + p) || origin.equals("http://127.0.0.1:" + p);
+        boolean hostOk = host != null && (host.equalsIgnoreCase("localhost:" + p) || host.equals("127.0.0.1:" + p)
+                || (!publicHost.isEmpty() && host.equalsIgnoreCase(publicHost)));
+        boolean originOk = origin == null || origin.equalsIgnoreCase("http://localhost:" + p) || origin.equals("http://127.0.0.1:" + p)
+                || (!publicHost.isEmpty() && origin.equalsIgnoreCase("https://" + publicHost));
         if (hostOk && originOk) return true;
         sendJson(ex, 403, "{\"ok\":false,\"error\":\"forbidden\",\"message\":\"Not allowed.\"}");
         return false;

@@ -59,6 +59,7 @@ Put your key in `API_KEY`, or leave it empty to run without AI. `config.txt` hol
 | `FRONTEND` | `WEB` (default) or `CONSOLE` |
 | `UI_MODE`, `USE_COLOR` | Console drawing only (`UNICODE` or `ASCII`) |
 | `PWA_ENABLED`, `PWA_PORT` | `PWA_ENABLED=false` stops the Swing window starting the web server; `PWA_PORT` is the web port |
+| `PUBLIC_HOST` | Empty on the counter computer: the server answers this computer only. A public demo sets its domain (no `https://`); the server then listens on every interface and accepts only that domain |
 | `SHARPS_CAPACITY`, `PENBODY_CAPACITY` | Container sizes (`PENBODY_CAPACITY` at least 100) |
 | `CHECKED_LANGUAGES` | Patient languages offered: any of `en,bm,zh,ta`. The example file lists all four for the demo; bm, zh and ta are unchecked machine drafts. Without the line, only `en`. |
 
@@ -135,3 +136,13 @@ To try 4 counselling prompts against the API in `config.txt`: `java -cp bin penr
 | Only English is offered to patients | Add languages to `CHECKED_LANGUAGES` once a fluent speaker has checked them. |
 | AI features show their fallback | Check `API_KEY`, `API_URL` and the internet connection. The AI log (administrator) records failures. |
 | Voice input does nothing | It works in English and Bahasa Melayu, and needs a microphone, permission in the browser and internet. |
+
+## Public demo on Railway
+
+For judges to try in a browser. The pharmacy itself does not need this. The `Dockerfile` and `deploy.sh` build the app and write their own `config.txt`: made-up demo data, **no AI key** (a public page must not spend your credit; every AI feature falls back), the port Railway gives and `PUBLIC_HOST` from Railway's domain.
+
+1. Push the branch to GitHub. In Railway: New Project, Deploy from GitHub repo, pick this repo and branch. Railway finds the `Dockerfile`.
+2. Service Settings, Networking: Generate Domain. Redeploy once so `RAILWAY_PUBLIC_DOMAIN` is set.
+3. Optional: add a Volume mounted at `/app/data` so returns survive a redeploy. Without it, the sample data comes back on every deploy.
+
+Anyone with the link can use the staff demo buttons and add records. Never put real data or a real key on a public host.
