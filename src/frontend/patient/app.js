@@ -150,7 +150,7 @@ const TXT = {
   snd_blips_s: ['soft', 'lembut', '轻柔', 'மென்மை'],
   snd_voice_s: ['read aloud', 'baca kuat', '朗读', 'படித்தல்'],
   snd_off_s: ['off', 'tutup', '关', 'இல்லை'],
-  still_btn: ['Show all words at once', 'Tunjuk semua perkataan serentak', '一次显示全部文字', 'எல்லாச் சொற்களையும் ஒரே நேரத்தில் காட்டு'],
+  still_btn: ['Keep the words and Kenya still', 'Jangan gerakkan perkataan dan Kenya', '文字和 Kenya 保持不动', 'சொற்களும் Kenya-வும் அசையாமல் இருக்கட்டும்'],
   snd_novoice: [
     'This computer cannot read {lang} aloud. The words stay on the screen.',
     'Komputer ini tidak dapat membaca {lang} dengan kuat. Perkataan kekal pada skrin.',
@@ -207,8 +207,9 @@ const MAX_GROUPS = 5;
 /* Sound and words. Every reset goes back to these, so one patient's choice never carries to the next.
    The counter can change the default: ?sound=off|blips|voice and ?text=still. */
 const SND0 = ['off', 'blips', 'voice'].includes(QS.get('sound')) ? QS.get('sound') : 'blips';
-const STILL0 = QS.get('text') === 'still' || matchMedia('(prefers-reduced-motion: reduce)').matches;
-let snd = SND0, still = STILL0;
+let still0 = QS.get('text') === 'still' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+let snd = SND0, still = still0;
+let motionOK = false; // true once the server allows it (PATIENT_MOTION in config.txt); the first screen at boot stays still
 
 let allowed = ['en'];
 let chatLangs = []; // from the server; the chatbot is English and Bahasa Melayu only
@@ -274,8 +275,8 @@ const WING = {
   think: '<path ' + KB + ' d="M58 124C74 114 94 98 102 86C110 94 98 116 74 132Z"/><circle class="k-cloud" cx="134" cy="34" r="5"/><circle class="k-cloud" cx="148" cy="18" r="8"/>',
   cheer: '<path ' + KB + ' d="M46 102C24 82 16 52 26 36C40 48 50 74 58 98Z"/><path ' + KB + ' d="M110 100C132 82 142 54 136 38C122 50 112 74 104 98Z"/>'
 };
-function mascot(pose) {
-  const glad = pose === 'cheer';
+function mascot(pose, smile) {
+  const glad = smile || pose === 'cheer';
   const tpl = document.createElement('template');
   tpl.innerHTML = '<svg class="kenya" viewBox="0 0 160 190" aria-hidden="true" focusable="false">' +
     '<path ' + KB + ' d="M108 156L150 170L138 180L102 170Z"/><path class="k-band" d="M124 162l-6 12"/>' +
@@ -288,7 +289,7 @@ function mascot(pose) {
     (glad ? '<path class="k-ink" d="M95 62q5-6 10 0"/>' : '<circle class="k-eye" cx="100" cy="62" r="5"/><circle class="k-white0" cx="102" cy="60" r="1.7"/>') +
     '<ellipse class="k-blush" cx="102" cy="74" rx="5" ry="3"/>' +
     '<path class="k-scarf" d="M60 88Q86 100 112 86L110 98Q86 110 62 100Z"/><path class="k-scarf" d="M90 98L80 116L100 110Z"/>' +
-    (pose === 'rest' || pose === 'idle' ? '' : WING[pose]) + '</svg>';
+    (pose === 'rest' || pose === 'idle' ? '' : '<g class="k-wing">' + WING[pose] + '</g>') + '</svg>';
   return tpl.content.firstChild;
 }
 function icon(name, size) {
@@ -304,6 +305,7 @@ const choice = (label, selected, onclick, opt) =>
 function go(n, gi, extra) {
   if (n === 'summary') { const i = nav.findIndex(e => e.n === 'summary'); if (i >= 0) nav.length = i; S.toSummary = false; }
   nav.push(Object.assign({ n, gi: gi == null ? S.draftGi : gi }, extra));
+  stepFwd = true; // only a step forward turns Kenya; Back is instant
   show();
 }
 function back() {
@@ -322,7 +324,7 @@ function newGroup() {
   go('needle', S.groups.length);
 }
 function afterGroups() { go(S.looseNeedles === null ? 'loose' : 'summary'); }
-function resetAll() { micOff(); snd = SND0; still = STILL0; fresh(allowed.includes('en') ? 'en' : allowed[0]); hideModal(); idleWarned = false; show(); }
+function resetAll() { micOff(); snd = SND0; still = still0; helloNext = true; fresh(allowed.includes('en') ? 'en' : allowed[0]); hideModal(); idleWarned = false; show(); }
 
 /* ---------- screens ---------- */
 const view = {};
@@ -601,19 +603,33 @@ function show(keepIdle) {
   const main = h('main', { class: 'wrap' }, micHere() && voiceBox(), view[e.n](e));
   if (POSE[e.n] && e.n !== 'success') main.prepend(scene(main, POSE[e.n], e.n === 'start'));
   if (STEP[e.n]) main.prepend(progress(STEP[e.n]));
-  if (snd === 'voice' && !voiceFor(S.lang)) {
+  if (snd === 'voice' && !canRead()) {
     const n = h('p', { class: 'note plain novoice', role: 'note' }, icon('info', 32), h('span', null, t('snd_novoice', { lang: LANG_NAME[S.lang] })));
     const sc = main.querySelector('.scene');
     if (sc) sc.after(n); else main.prepend(n);
   }
+  dropMotion();
   document.getElementById('app').replaceChildren(band, main);
   typing = null; marks = [];
+  const fwd = stepFwd, greet = helloNext;
+  stepFwd = false;
   if (lineFor !== e || lineLang !== S.lang) { // a new step or language, not a redraw of the same one
     lineFor = e; lineLang = S.lang;
-    const line = main.querySelector('.bubble h1');
+    const line = main.querySelector('.bubble h1'), box = main.querySelector('.kbox');
+    let wait = 0;
+    if (moving() && box) {
+      if (e.n === 'start' && greet) { helloNext = false; wait = hello(box); }
+      else if (fwd && lastPose && !CALM.includes(e.n)) { turnIn(box, lastPose); wait = 2 * TURN_MS; }
+    }
+    if (moving() && e.n === 'success') { // the receipt comes out once, then the words type
+      play(main.querySelector('.ticket'), [{ transform: 'translateY(-40px)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+        { duration: 450, easing: 'cubic-bezier(.2, .8, .3, 1)', fill: 'backwards' });
+      wait = 450;
+    }
     if (snd === 'voice') readScreen();
-    else if (line && !still && e.n !== 'fail') typeLine(line);
+    else if (line && !still && e.n !== 'fail') typeLine(line, wait);
   }
+  lastPose = POSE[e.n] && e.n !== 'success' ? POSE[e.n] : null;
   const bar = document.getElementById('bar');
   bar.replaceChildren();
   const ended = e.n === 'success' || e.n === 'fail';
@@ -679,8 +695,50 @@ function scene(main, pose, big) {
   if (before && before.classList.contains('kicker')) bubble.append(before);
   bubble.append(q);
   if (after && after.classList.contains('hint')) bubble.append(after);
-  return h('section', { class: big ? 'scene big' : 'scene' }, mascot(pose), bubble);
+  return h('section', { class: big ? 'scene big' : 'scene' }, h('div', { class: 'kbox' }, mascot(pose)), bubble);
 }
+/* ---------- Kenya's moves ----------
+   Paper, not rubber: Kenya turns edge-on like a cutout, the ticket slides out of its slot. No squash, no loops.
+   Each move has a job, plays once, uses only transform and opacity (cheap on an old PC) inside a fixed box, and
+   is over before the patient has to read:
+   - turn (0.32 s): after a tapped answer Kenya smiles, turns edge-on and turns back with the next question's
+     pose. Then the question types. It says "got it, next".
+   - ticket (0.45 s): the ticket slides down once. It says "this is yours".
+   - goodbye wave (1.3 s): only on the start screen after a reset, so the patient who just finished is waved off.
+   Calm screens never move: the needle card, the needle question, loose needles, checking answers, "see the
+   pharmacist" and the chatbot. Kenya just shows the right pose there.
+   Everything stops when config.txt says PATIENT_MOTION=off, the computer asks for reduced motion, or the patient
+   picks "Keep the words and Kenya still"; the poses still change. Any tap or key ends a move at its last frame. */
+const CALM = ['mode', 'needle', 'loose', 'summary', 'fail', 'chat'];
+const TURN_MS = 160;
+let anims = [], stepFwd = false, helloNext = false, lastPose = null;
+const moving = () => motionOK && !still;
+function play(el, frames, opts) {
+  const a = el.animate(frames, opts);
+  anims.push(a);
+  const out = () => { anims = anims.filter(x => x !== a); };
+  a.addEventListener('finish', out); a.addEventListener('cancel', out);
+  return a;
+}
+function settle() { for (const a of anims.slice()) a.finish(); } // a tap: jump every move to its last frame
+function dropMotion() { for (const a of anims.slice()) a.cancel(); anims = []; } // the screen is being replaced
+const EDGE = 'perspective(700px) rotateY(';
+function turnIn(box, fromPose) {
+  const back = box.firstChild, front = mascot(fromPose, true);
+  box.append(front);
+  play(front, [{ transform: EDGE + '0deg)' }, { transform: EDGE + '84deg)' }], { duration: TURN_MS, easing: 'ease-in', fill: 'forwards' })
+    .finished.then(() => front.remove(), () => front.remove());
+  play(back, [{ transform: EDGE + '-84deg)' }, { transform: EDGE + '0deg)' }], { duration: TURN_MS, delay: TURN_MS, easing: 'ease-out', fill: 'backwards' });
+}
+function hello(box) {
+  const k = box.firstChild, wing = k.querySelector('.k-wing');
+  play(k, [{ transform: 'scaleY(.2)', opacity: 0 }, { transform: 'scaleY(1.04)', opacity: 1, offset: .7 }, { transform: 'none', opacity: 1 }],
+    { duration: 420, easing: 'ease-out', fill: 'backwards' });
+  if (wing) play(wing, [{ transform: 'rotate(0)' }, { transform: 'rotate(-16deg)' }, { transform: 'rotate(0)' }, { transform: 'rotate(-16deg)' }, { transform: 'rotate(0)' }],
+    { duration: 600, delay: 420, easing: 'ease-in-out' });
+  return 1020; // the start line types after the wave, never beside it
+}
+
 /* ---------- Kenya's line ----------
    Only the question in the bubble types in, fast (at most 0.9 s), and any tap or key finishes it at once. Hints,
    needle cards, notes, warnings, errors and the ticket never move. The buttons work from the first moment.
@@ -703,17 +761,17 @@ function letters(text) {
   return text.split(/(?<=\s)/);
 }
 let typing = null, lineFor = null, lineLang = '';
-function typeLine(el) {
+function typeLine(el, wait = 0) {
   const ink = inkOn(el, true), parts = letters(ink.text), ends = [];
   let n = 0;
   for (const p of parts) ends.push(n += p.length);
-  const dur = Math.min(900, parts.length * 30), t0 = performance.now();
+  const dur = Math.min(900, parts.length * 30), t0 = performance.now() + wait;
   let shown = 0, lastBlip = -1e9;
   const job = typing = { done() { if (typing === job) typing = null; inkOff(el); } };
   const step = now => {
     if (typing !== job) return;
-    // a frame's timestamp can be a little before t0
-    const k = Math.max(1, Math.min(parts.length, Math.floor((now - t0) / dur * parts.length) + 1));
+    if (now < t0) return requestAnimationFrame(step); // Kenya is still turning
+    const k = Math.min(parts.length, Math.floor((now - t0) / dur * parts.length) + 1);
     for (; shown < k; shown++) {
       // one soft blip per word (every second character in Chinese), never closer than 70 ms
       const word = /\S/.test(parts[shown]) && (shown === 0 || /\s/.test(parts[shown - 1]) || (S.lang === 'zh' && shown % 2 === 0));
@@ -724,7 +782,7 @@ function typeLine(el) {
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
-  setTimeout(job.done, dur + 400); // a hidden or busy tab must still end with the whole text showing
+  setTimeout(job.done, wait + dur + 400); // a hidden or busy tab must still end with the whole text showing
 }
 const finishTyping = () => { if (typing) typing.done(); };
 
@@ -749,7 +807,7 @@ function blip(i) {
   o.connect(g); g.connect(actx.destination);
   o.start(t0); o.stop(t0 + 0.08);
 }
-['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { audioOn(); finishTyping(); }, { capture: true, passive: true }));
+['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { audioOn(); finishTyping(); settle(); }, { capture: true, passive: true }));
 
 /* Read aloud: the whole text is on screen from the start and the voice reads it. Where the voice reports each word
    (local Windows voices do; Google's online voices do not) that word is marked as it is said. Without those reports
@@ -759,11 +817,15 @@ function clearMarks() { for (const m of marks) inkOff(m.ink.el); marks = []; }
 function readScreen() {
   const main = document.querySelector('#app main');
   const mine = [];
-  let text = '';
+  let text = '', again = null;
+  const parts = [];
   for (const el of main.querySelectorAll('.bubble h1, .bubble .hint, .receipt h1, .visit, .give, .prep h2, .prep p, .note > span, p.alert')) {
-    if (el.closest('[hidden]') || !el.textContent.trim()) continue;
+    const words = el.textContent.trim(); // read before inkOn: after it the element holds its text twice
+    if (el.closest('[hidden]') || !words) continue;
     if (el.matches('.bubble h1, .bubble .hint')) mine.push({ ink: inkOn(el, false), from: text.length });
-    text += el.textContent.trim() + (/[.?!。？！]$/.test(el.textContent.trim()) ? ' ' : '. ');
+    if (!again && el.matches('.bubble h1')) again = { text: words, from: text.length }; // Kenya asks the question once more
+    parts.push({ text: words, from: text.length });
+    text += words + (/[.?!。？！]$/.test(words) ? ' ' : '. ');
   }
   const said = speak(text, true, (ci, cl) => {
     if (marks !== mine) return;
@@ -772,19 +834,46 @@ function readScreen() {
       if (i >= 0 && i < len) m.ink.set(i, i + (cl || (/^\S+/.exec(m.ink.text.slice(i)) || [''])[0].length));
       else m.ink.set(len, len);
     }
-  });
+  }, again, parts);
   marks = mine;
   if (!said) clearMarks();
 }
+/* Kenya's natural voice: MP3 clips made ahead of time by penreturn.VoiceClips with ILMU text-to-speech, one per fixed
+   line in English, Malay and Chinese (ILMU has no Tamil voice). They come from this computer's own server, so they
+   play offline and nothing is sent anywhere. A reading with any line that has no clip (a ticket number, a chatbot
+   reply) uses the computer's voice for the whole of it, so one reading never switches voice. ?voice=... skips them. */
+const ILMU_LANG = { en: 'en', bm: 'ms', zh: 'zh' };
+let clipVoice = '', clips = new Set();
+fetch('/voice/index.txt').then(r => r.ok ? r.text() : '').then(txt => {
+  const lines = txt.split(/\r?\n/).filter(l => l && l[0] !== '#');
+  clipVoice = lines.shift() || '';
+  clips = new Set(lines);
+}).catch(() => { /* no clips: the computer's voice only */ });
+function fnv(s) { // the same hash as VoiceClips.hash in Java
+  let x = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) x = Math.imul(x ^ s.charCodeAt(i), 16777619) >>> 0;
+  return x.toString(16).padStart(8, '0');
+}
+function clipFor(text) {
+  const p = ILMU_LANG[S.lang];
+  if (!clipVoice || !p || QS.get('voice')) return null;
+  const k = fnv(clipVoice + '|' + p + '|' + text.trim());
+  return clips.has(S.lang + '|' + k) ? '/voice/' + S.lang + '/' + k + '.mp3' : null;
+}
+const hasClips = () => !!clipVoice && !QS.get('voice') && [...clips].some(c => c.startsWith(S.lang + '|'));
+const canRead = () => !!voiceFor(S.lang) || hasClips();
 function voiceFor(lang) {
   const tts = window.speechSynthesis, p = TTS_LANG[lang];
   if (!tts || !p) return null;
-  const fits = tts.getVoices().filter(v => v.lang.toLowerCase().split(/[-_]/)[0] === p);
-  return fits.find(v => v.localService) || fits[0] || null;
+  // ?voice=<part of a name> picks one; then voices on this computer (they work offline and send nothing away), the
+  // natural-sounding ones first (Windows and Edge "Natural" voices), then the computer's default
+  const pick = (QS.get('voice') || '').toLowerCase();
+  const rank = v => (pick && v.name.toLowerCase().includes(pick) ? 8 : 0) + (v.localService ? 4 : 0) + (/natural|neural/i.test(v.name) ? 2 : 0) + (v.default ? 1 : 0);
+  return tts.getVoices().filter(v => v.lang.toLowerCase().split(/[-_]/)[0] === p).sort((a, b) => rank(b) - rank(a))[0] || null;
 }
 /* One dialog for sound and moving words. Choosing is a tap, so the browser lets the page speak straight after. */
 function askSound() {
-  const v = !!voiceFor(S.lang);
+  const v = canRead();
   const set = fn => () => { fn(); lineFor = null; hideModal(); show(); };
   showModal('sound', t('snd_title'), v ? '' : t('snd_novoice', { lang: LANG_NAME[S.lang] }), [
     { opt: 'snd_blips', label: t('snd_blips'), pressed: snd === 'blips', fn: set(() => { snd = 'blips'; }) },
@@ -841,7 +930,10 @@ function bump() {
       { opt: 'continue', label: t('idle_cont'), fn: () => { idleWarned = false; hideModal(); const x = document.querySelector('h1'); if (x) x.focus(); bump(); } },
       { opt: 'start_over', label: t('idle_clear'), fn: resetAll }]);
     armIdle(RESET_MS, resetAll);
-    speak(t('idle_title') + ' ' + text + ' ' + t('idle_cont') + '.');
+    const said = [t('idle_title'), text, t('idle_cont')], parts = [];
+    let all = '';
+    for (const x of said) { parts.push({ text: x, from: all.length }); all += x + (/[.?!。？！]$/.test(x) ? ' ' : '. '); }
+    speak(all, true, null, null, parts);
   });
 }
 ['pointerdown', 'pointermove', 'keydown', 'input', 'wheel', 'touchstart'].forEach(ev => document.addEventListener(ev, bump, { passive: true }));
@@ -853,6 +945,7 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const REC_LANG = { en: 'en-US', bm: 'ms-MY' };
 const TTS_LANG = { en: 'en', bm: 'ms', zh: 'zh', ta: 'ta' }; // reading aloud only; listening stays en and bm
 const TAP_ONLY = ['submit', 'start_over', 'done', 'confirm_yes', 'remove_yes'];
+let clip = null; // the voice clip playing now
 let mic = false, rec = null, speaking = false, hearing = false, hearTimer, speakTimer, utterance = 0;
 let modalKind = null, pending = null, setStep = null, viewNo = 0, askingView = -1;
 let speechHolds = true, rereadView = -1; // reading out after unheard speech never holds the idle countdown
@@ -940,24 +1033,50 @@ function listen() {
 /* Reading aloud, only in a voice for the language: never Malay or Tamil in an English voice. Without one the text on
    screen is all there is. "No sound" silences the page, except replies to the microphone the patient switched on.
    The mic waits meanwhile, and the idle countdown stands still while it speaks. Returns whether it is speaking. */
-function speak(text, holds = true, onWord) {
+const AGAIN_MS = 2000; // ASSUMPTION: the pause before Kenya asks again; to test with older volunteers
+function speak(text, holds = true, onWord, again, parts) {
   if (snd === 'off' && !mic) return false;
   const tts = window.speechSynthesis, voice = voiceFor(S.lang);
-  if (!voice) return false;
+  const list = (parts || [{ text, from: 0 }]).map(p => ({ text: p.text, from: p.from, url: clipFor(p.text) }));
+  const natural = list.length > 0 && list.every(p => p.url);
+  if (!natural && !voice) return false;
   stopSpeaking();
   const mine = ++utterance;
   speaking = true;
   speechHolds = holds;
   pauseRec();
   syncIdle();
-  const u = new SpeechSynthesisUtterance(text);
-  u.voice = voice; u.lang = voice.lang;
-  u.rate = 0.9; // ASSUMPTION: a little slower than the voice's own pace; to test with older volunteers
-  if (onWord) u.onboundary = ev => { if (mine === utterance && ev.name === 'word') onWord(ev.charIndex, ev.charLength); };
   const over = () => { if (mine === utterance) { stopSpeaking(); listen(); } };
-  u.onend = over; u.onerror = over; // "not-allowed" before the first tap lands here too
-  speakTimer = setTimeout(over, 4000 + text.length * 160); // some browsers never report the end, or never start
-  tts.speak(u);
+  const say = (words, base, next) => {
+    const u = new SpeechSynthesisUtterance(words);
+    u.voice = voice; u.lang = voice.lang;
+    u.rate = 0.9; // ASSUMPTION: a little slower than the voice's own pace; to test with older volunteers
+    u.pitch = 1.1; // a touch lighter, for a small bird; more would cost clarity for ears that lose high notes first
+    if (onWord) u.onboundary = ev => { if (mine === utterance && ev.name === 'word') onWord(base + ev.charIndex, ev.charLength); };
+    u.onend = next || over; u.onerror = over; // "not-allowed" before the first tap lands here too, and skips the repeat
+    tts.speak(u);
+  };
+  const play = (items, next) => { // the clips one after another; the line being said is marked whole
+    const one = k => {
+      if (mine !== utterance) return;
+      if (k >= items.length) return (next || over)();
+      if (onWord) onWord(items[k].from, items[k].text.length);
+      const a = clip = new Audio(items[k].url);
+      a.onended = () => one(k + 1);
+      a.onerror = over;
+      a.play().catch(over); // refused before the first tap, like speech
+    };
+    one(0);
+  };
+  const first = next => natural ? play(list, next) : say(text, 0, next);
+  const repeat = () => natural ? play([{ text: again.text, from: again.from, url: clipFor(again.text) }]) : say(again.text, again.from);
+  // some browsers never report the end, or never start
+  speakTimer = setTimeout(over, 4000 + (text.length + (again ? again.text.length : 0)) * 160 + (again ? AGAIN_MS : 0));
+  first(again && (() => {
+    if (mine !== utterance) return;
+    if (onWord) onWord(-1, 0); // nothing marked during the pause
+    setTimeout(() => { if (mine === utterance) repeat(); }, AGAIN_MS);
+  }));
   return true;
 }
 function stopSpeaking() {
@@ -966,7 +1085,8 @@ function stopSpeaking() {
   utterance++;
   speaking = false;
   clearTimeout(speakTimer);
-  window.speechSynthesis.cancel();
+  if (clip) { clip.onended = clip.onerror = null; clip.pause(); clip = null; }
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
   syncIdle();
   setTimeout(listen, 300);
 }
@@ -1136,6 +1256,7 @@ fetch('/api/state').then(r => r.json()).then(j => {
     if (!allowed.includes(S.lang)) S.lang = allowed[0];
     if (Array.isArray(j.chatLanguages)) chatLangs = j.chatLanguages;
     if (Array.isArray(j.micLanguages)) micLangs = j.micLanguages;
+    if (j.motion === false) still0 = still = true; else motionOK = true;
     if (nav.length === 1 && nav[0].n === 'start') show();
   }
 }).catch(() => {});

@@ -21,7 +21,7 @@ import java.time.format.DateTimeFormatter;
  *
  *   GET  /               -> files in the src/frontend/patient/ folder
  *   GET  /staff/...      -> files in the src/frontend/staff/ folder
- *   GET  /api/state      -> checked languages, voice languages, number of pending visits
+ *   GET  /api/state      -> checked languages, voice languages, number of pending visits, whether Kenya may move
  *   POST /api/visits     -> a patient's pending visit (JSON), answers {"ok":true,"visitNo":"V-014"}
  *   GET  /api/placard    -> the patient placard text for one language
  *   POST /api/chat       -> one patient question {"language","question"} (en, bm), answered by Chatbot
@@ -161,7 +161,7 @@ public class PatientServer {
             for (int i = 0; i < checked.length; i++) if (checked[i].equals("en") || checked[i].equals("bm")) both[c++] = checked[i];
             String spoken = jsonList(java.util.Arrays.copyOf(both, c));
             sendJson(ex, 200, "{\"ok\":true,\"languages\":" + jsonList(checked) + ",\"pendingCount\":" + n[0]
-                    + ",\"micLanguages\":" + spoken + ",\"chatLanguages\":" + spoken + "}");
+                    + ",\"micLanguages\":" + spoken + ",\"chatLanguages\":" + spoken + ",\"motion\":" + app.isPatientMotion() + "}");
         } catch (RuntimeException e) {
             sendJson(ex, 500, errorJson("server", "Please see the pharmacist."));
         }
@@ -347,7 +347,8 @@ public class PatientServer {
         String name = f.getName();
         ex.getResponseHeaders().set("Content-Type", contentType(name));
         // js/css revalidate too, otherwise phones keep yesterday's app for a day after an update.
-        boolean shell = name.endsWith(".html") || name.endsWith(".js") || name.endsWith(".css") || name.endsWith(".webmanifest");
+        boolean shell = name.endsWith(".html") || name.endsWith(".js") || name.endsWith(".css") || name.endsWith(".webmanifest")
+                || name.endsWith(".txt"); // the voice clip list changes when the clips are rebuilt
         // vendor/ files (three.js) are pinned by ?v= in the URL and never change: cache them for good.
         boolean vendor = "vendor".equals(f.getParentFile().getName());
         ex.getResponseHeaders().set("Cache-Control", vendor ? "public, max-age=31536000, immutable"
@@ -406,6 +407,8 @@ public class PatientServer {
         if (name.endsWith(".svg")) return "image/svg+xml";
         if (name.endsWith(".webp")) return "image/webp";
         if (name.endsWith(".woff2")) return "font/woff2";
+        if (name.endsWith(".mp3")) return "audio/mpeg";
+        if (name.endsWith(".txt")) return "text/plain; charset=utf-8";
         if (name.endsWith(".mp4")) return "video/mp4";
         if (name.endsWith(".webm")) return "video/webm";
         return "application/octet-stream";

@@ -212,8 +212,7 @@ function loginScreen(message) {
   const id = input('text', { name: 'staffId', autocapitalize: 'characters', spellcheck: 'false' });
   const pin = input('password', { name: 'pin', inputmode: 'numeric', maxlength: '4' });
   const msg = slot();
-  screen(null, 'Staff login', msg,
-    form(() => busy(async () => {
+  const f = form(() => busy(async () => {
       const body = { staffId: id.value.trim(), pin: pin.value };
       pin.value = '';
       const r = await api('POST', 'login', body);
@@ -224,9 +223,24 @@ function loginScreen(message) {
       token = r.j.token; staff = r.j.staff; demo = r.j.demo === true;
       lastActive = lastRequest = Date.now();
       home();
-    }), field('Staff ID', id), field('4-digit PIN', pin), h('div', { class: 'actions' }, submit('Log in'), h('a', { class: 'btn', href: '/' }, 'Patient screen'))));
+    }), field('Staff ID', id), field('4-digit PIN', pin), h('div', { class: 'actions' }, submit('Log in'), h('a', { class: 'btn', href: '/' }, 'Patient screen')));
+  screen(null, 'Staff login', msg, f);
   if (message) msg.show('note', message);
   focusOn(id);
+  demoLogins(f, id, pin);
+}
+/* With DEMO_DATA=true only: the made-up accounts from docs/SETUP.md, one tap each. They fill the form and log in
+   the normal way, so a changed PIN simply fails like any other wrong PIN. */
+const DEMO_STAFF = [['Pharmacist', 'S101', '1234'], ['Manager', 'M201', '5678'], ['Administrator', 'A301', '9999']];
+async function demoLogins(f, id, pin) {
+  const mine = view;
+  const r = await api('GET', 'demo', null, true);
+  if (!r.ok || r.j.demo !== true || mine !== view || token) return; // the page moved on meanwhile
+  f.after(h('section', { class: 'demo-logins', 'aria-labelledby': 'demo-h' },
+    h('h2', { id: 'demo-h' }, 'Try a demo account'),
+    h('p', null, 'Sample data is on, so these made-up accounts work. Each one logs straight in.'),
+    h('div', { class: 'actions' }, DEMO_STAFF.map(([role, staffId, code]) =>
+      button(role + ' (' + staffId + ')', () => { id.value = staffId; pin.value = code; f.requestSubmit(); })))));
 }
 
 /* Menus follow the permissions the server sent. Items: [key, label, open, group]. */

@@ -7,6 +7,8 @@ BRANCH_ID=B101
 COST_PER_PEN=18.50
 # DEMO_DATA=true labels every staff page and printout as made-up sample data. Set false for real records.
 DEMO_DATA=true
+# PATIENT_MOTION=off keeps the patient screen still: no typed text, Kenya changes pose without moving.
+PATIENT_MOTION=on
 PENBODY_STREAM=PHARMACEUTICAL_PLASTIC_RECYCLING
 # FRONTEND picks what starts: WEB (browser screens) or CONSOLE. The Swing window needs the --gui flag.
 FRONTEND=WEB
@@ -18,6 +20,6 @@ PWA_ENABLED=true
 PWA_PORT=8080
 SHARPS_CAPACITY=150
 PENBODY_CAPACITY=100
-# Patient languages a fluent speaker has checked (unchecked languages are hidden): en,bm,zh,ta
-CHECKED_LANGUAGES=en
-# For a demo of all four (bm, zh and ta are machine drafts awaiting native review): CHECKED_LANGUAGES=en,bm,zh,ta
+# Patient languages offered: any of en,bm,zh,ta. All four are on for the demo, but bm, zh and ta are MACHINE DRAFTS
+# that no fluent speaker has checked yet. For real patients, list only checked languages, e.g. CHECKED_LANGUAGES=en
+CHECKED_LANGUAGES=en,bm,zh,ta

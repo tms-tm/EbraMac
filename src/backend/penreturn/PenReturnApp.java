@@ -52,6 +52,7 @@ public class PenReturnApp {
     private final int sharpsCapacity;
     private final int penBodyCapacity;
     private final boolean demoData; // DEMO_DATA=true: staff pages label every figure as made up
+    private final boolean patientMotion; // PATIENT_MOTION=off: the patient screen keeps Kenya and the words still
 
     public PenReturnApp() {
         this(new FileManager());
@@ -74,6 +75,7 @@ public class PenReturnApp {
         this.sharpsCapacity = configuredCapacity("SHARPS_CAPACITY", 150);
         this.penBodyCapacity = configuredCapacity("PENBODY_CAPACITY", 100);
         this.demoData = "true".equalsIgnoreCase(fileManager.getConfig("DEMO_DATA", "false").trim());
+        this.patientMotion = !"off".equalsIgnoreCase(fileManager.getConfig("PATIENT_MOTION", "on").trim());
 
         String apiKey = fileManager.getConfig("API_KEY", "");
         String apiUrl = fileManager.getConfig("API_URL", "https://api.ilmu.ai/v1/chat/completions");
@@ -1348,6 +1350,7 @@ public class PenReturnApp {
 
     public String getBranchId() { return branchId; }
     public boolean isDemoData() { return demoData; }
+    public boolean isPatientMotion() { return patientMotion; }
     public String getPenBodyStream() { return penBodyStream; }
     Staff[] getStaffList() { return staffList; }
     public synchronized int getStaffCount() { return staffCount; }

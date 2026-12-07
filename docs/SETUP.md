@@ -60,7 +60,7 @@ Put your key in `API_KEY`, or leave it empty to run without AI. `config.txt` hol
 | `UI_MODE`, `USE_COLOR` | Console drawing only (`UNICODE` or `ASCII`) |
 | `PWA_ENABLED`, `PWA_PORT` | `PWA_ENABLED=false` stops the Swing window starting the web server; `PWA_PORT` is the web port |
 | `SHARPS_CAPACITY`, `PENBODY_CAPACITY` | Container sizes (`PENBODY_CAPACITY` at least 100) |
-| `CHECKED_LANGUAGES` | Patient languages offered: any of `en,bm,zh,ta` (default `en`) |
+| `CHECKED_LANGUAGES` | Patient languages offered: any of `en,bm,zh,ta`. The example file lists all four for the demo; bm, zh and ta are unchecked machine drafts. Without the line, only `en`. |
 
 ## 3. Compile
 

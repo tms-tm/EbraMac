@@ -8,3 +8,354 @@
 2026-11-19T10:18:00|20261119-V-001|Reason=OTHER, Cond=UNOPENED, Exp=EXPIRED, Pens=3; Reason=EXPIRED, Cond=PARTIAL, Exp=EXPIRED, Pens=2; Needles=0|FAILED: AI Service returned HTTP status 500. Checklist shown.
 2026-11-20T15:19:00|CHAT|lang=en, category=needles-storage|Deposit all used needles directly into a rigid, puncture-resistant sharps bin or a thick, sealed plastic bottle.
 2026-11-30T10:20:00|20261130-V-001|Reason=DOSE_CHANGE, Cond=PARTIAL, Exp=UNEXPIRED, Pens=4; Needles=7|1. How have you been storing your pens at home?;;2. Were any pens left over from an earlier supply?;;3. Do you have any questions for your prescriber?
+2026-12-07T01:26|VOICE-en|Kenya's voice clip 0dce7111|Language
+2026-12-07T01:26:01|VOICE-en|Kenya's voice clip 19c6112c|Return your pens
+2026-12-07T01:26:02|VOICE-en|Kenya's voice clip 8f8f1b7b|I will ask one question at a time. You do not need your name or IC number.
+2026-12-07T01:26:02|VOICE-en|Kenya's voice clip 5c64563b|Return pens
+2026-12-07T01:26:03|VOICE-en|Kenya's voice clip 7aed7006|Staff login
+2026-12-07T01:26:03|VOICE-en|Kenya's voice clip cc83becb|What are you returning?
+2026-12-07T01:26:04|VOICE-en|Kenya's voice clip e7bf95dc|Pens, with or without needles
+2026-12-07T01:26:05|VOICE-en|Kenya's voice clip 8c7f8bda|I only have needles
+2026-12-07T01:26:05|VOICE-en|Kenya's voice clip 3e11e35f|Is a needle attached to the pen?
+2026-12-07T01:26:06|VOICE-en|Kenya's voice clip fb3891e2|Yes
+2026-12-07T01:26:06|VOICE-en|Kenya's voice clip f7832914|No
+2026-12-07T01:26:07|VOICE-en|Kenya's voice clip ca259af5|Not sure
+2026-12-07T01:26:07|VOICE-en|Kenya's voice clip 28015ef0|How many pens like this?
+2026-12-07T01:26:08|VOICE-en|Kenya's voice clip f2c18b65|Count only pens that are the same as each other.
+2026-12-07T01:26:08|VOICE-en|Kenya's voice clip 9607cf12|Tap the number to type it.
+2026-12-07T01:26:09|VOICE-en|Kenya's voice clip 53aa39ae|Next
+2026-12-07T01:26:09|VOICE-en|Kenya's voice clip 3bc23c5e|More pens
+2026-12-07T01:26:10|VOICE-en|Kenya's voice clip b6f3fe84|Fewer pens
+2026-12-07T01:26:10|VOICE-en|Kenya's voice clip ed5153ce|More needles
+2026-12-07T01:26:11|VOICE-en|Kenya's voice clip 73560348|Fewer needles
+2026-12-07T01:26:11|VOICE-en|Kenya's voice clip e8ac99f7|What state are the pens in?
+2026-12-07T01:26:12|VOICE-en|Kenya's voice clip 159d266c|Empty
+2026-12-07T01:26:12|VOICE-en|Kenya's voice clip e50ff28a|Partly used
+2026-12-07T01:26:13|VOICE-en|Kenya's voice clip 9cdbd9c9|Unopened
+2026-12-07T01:26:13|VOICE-en|Kenya's voice clip a88a0765|What year is the expiry date?
+2026-12-07T01:26:14|VOICE-en|Kenya's voice clip cdbe6a78|Look for EXP or a date on the pen or the box.
+2026-12-07T01:26:14|VOICE-en|Kenya's voice clip 7f91b70a|I can't read it
+2026-12-07T01:26:15|VOICE-en|Kenya's voice clip 526039f3|Which month?
+2026-12-07T01:26:16|VOICE-en|Kenya's voice clip b5176ec2|Why are you returning these pens?
+2026-12-07T01:26:16|VOICE-en|Kenya's voice clip 6d0d4142|Side effects
+2026-12-07T01:26:16|VOICE-en|Kenya's voice clip 82aa3e22|My dose changed
+2026-12-07T01:26:17|VOICE-en|Kenya's voice clip bdcac964|Expired
+2026-12-07T01:26:18|VOICE-en|Kenya's voice clip 21cf5394|I no longer need them
+2026-12-07T01:26:18|VOICE-en|Kenya's voice clip ccee896e|Another reason
+2026-12-07T01:26:19|VOICE-en|Kenya's voice clip 1c33dee6|Do you have other pens that are different?
+2026-12-07T01:26:19|VOICE-en|Kenya's voice clip b9a6757d|Yes, add other pens
+2026-12-07T01:26:20|VOICE-en|Kenya's voice clip 78913a80|No, that's all
+2026-12-07T01:26:20|VOICE-en|Kenya's voice clip 5074699d|How many loose needles do you have?
+2026-12-07T01:26:21|VOICE-en|Kenya's voice clip 73cbcd0b|How many needles do you have?
+2026-12-07T01:26:22|VOICE-en|Kenya's voice clip 1c3d070a|A rough count is fine. Keep needles in a closed hard container and tell the pharmacist.
+2026-12-07T01:26:22|VOICE-en|Kenya's voice clip 0d94360b|Check your answers
+2026-12-07T01:26:23|VOICE-en|Kenya's voice clip 7d5a27b4|Needle attached
+2026-12-07T01:26:23|VOICE-en|Kenya's voice clip 005ab6e0|State
+2026-12-07T01:26:24|VOICE-en|Kenya's voice clip 2036606c|Expiry
+2026-12-07T01:26:24|VOICE-en|Kenya's voice clip 25d6791b|Reason
+2026-12-07T01:26:25|VOICE-en|Kenya's voice clip 6f27c677|Loose needles
+2026-12-07T01:26:25|VOICE-en|Kenya's voice clip a43a55d1|Needles
+2026-12-07T01:26:26|VOICE-en|Kenya's voice clip b8f72dfd|Cannot read it
+2026-12-07T01:26:26|VOICE-en|Kenya's voice clip ae690d15|Not needed
+2026-12-07T01:26:27|VOICE-en|Kenya's voice clip fbeab52b|Change
+2026-12-07T01:26:27|VOICE-en|Kenya's voice clip 8188ddd7|Submit
+2026-12-07T01:26:28|VOICE-en|Kenya's voice clip 34fc1e23|Sending…
+2026-12-07T01:26:29|VOICE-en|Kenya's voice clip ee23f07f|Please tell the pharmacist about the side effects. Do not stop or change your medicine on your own. Ask your prescriber.
+2026-12-07T01:26:30|VOICE-en|Kenya's voice clip e8584fdb|Do not put needles in the pen box. If you brought needles, tell the pharmacist.
+2026-12-07T01:26:31|VOICE-en|Kenya's voice clip 6cb28025|Your number
+2026-12-07T01:26:31|VOICE-en|Kenya's voice clip 105ca8d7|Show this number to the pharmacist.
+2026-12-07T01:26:32|VOICE-en|Kenya's voice clip 5938e8db|Done
+2026-12-07T01:26:32|VOICE-en|Kenya's voice clip a1ca5393|Remove
+2026-12-07T01:26:33|VOICE-en|Kenya's voice clip 21a8f791|Remove these pens?
+2026-12-07T01:26:33|VOICE-en|Kenya's voice clip f9d9f882|This set of pens will be taken out of your return.
+2026-12-07T01:26:34|VOICE-en|Kenya's voice clip f0e448fa|Yes, remove
+2026-12-07T01:26:34|VOICE-en|Kenya's voice clip 53ba7309|No, keep them
+2026-12-07T01:26:35|VOICE-en|Kenya's voice clip 972fcf08|Back
+2026-12-07T01:26:35|VOICE-en|Kenya's voice clip 6092a0a5|Start over
+2026-12-07T01:26:36|VOICE-en|Kenya's voice clip a0d2d26e|Start over?
+2026-12-07T01:26:36|VOICE-en|Kenya's voice clip 828738b8|Your answers will be removed.
+2026-12-07T01:26:37|VOICE-en|Kenya's voice clip 0f5b4f68|Yes, start over
+2026-12-07T01:26:37|VOICE-en|Kenya's voice clip 9a32bb91|No, go back
+2026-12-07T01:26:38|VOICE-en|Kenya's voice clip ff025439|Are you still there?
+2026-12-07T01:26:39|VOICE-en|Kenya's voice clip 4e20a2c0|For privacy, this screen will clear soon.
+2026-12-07T01:26:39|VOICE-en|Kenya's voice clip 2554e068|I need more time
+2026-12-07T01:26:40|VOICE-en|Kenya's voice clip 439f3653|First, take the needle off
+2026-12-07T01:26:41|VOICE-en|Kenya's voice clip 704a7835|Unscrew the needle at home and put it in your sharps container. Bring the pen without the needle.
+2026-12-07T01:26:42|VOICE-en|Kenya's voice clip 3fd7d864|Needle still on? That is OK. Keep the cap on and show the pen to the pharmacist.
+2026-12-07T01:26:42|VOICE-en|Kenya's voice clip 116d2e19|Best is no needle. If one is still on, choose Yes.
+2026-12-07T01:26:43|VOICE-en|Kenya's voice clip 03971c7f|Some pens still have a needle. Keep the cap on. Do not put them in the return box. Show them to the pharmacist.
+2026-12-07T01:26:44|VOICE-en|Kenya's voice clip eb446ce0|PenReturn ticket
+2026-12-07T01:26:44|VOICE-en|Kenya's voice clip 978f0cef|No name or IC number is kept with this ticket.
+2026-12-07T01:26:45|VOICE-en|Kenya's voice clip 8c62ff69|Has the pharmacist seen your number? For privacy, this screen will clear soon.
+2026-12-07T01:26:46|VOICE-en|Kenya's voice clip 62a82c59|Clear the screen now
+2026-12-07T01:26:46|VOICE-en|Kenya's voice clip b3d72424|Your pens
+2026-12-07T01:26:47|VOICE-en|Kenya's voice clip 9bb20941|Check
+2026-12-07T01:26:47|VOICE-en|Kenya's voice clip 6ee124d6|Sound
+2026-12-07T01:26:48|VOICE-en|Kenya's voice clip d80e1e2e|Sound and words
+2026-12-07T01:26:48|VOICE-en|Kenya's voice clip cd12e989|Soft sounds
+2026-12-07T01:26:49|VOICE-en|Kenya's voice clip 380ab351|Read questions aloud
+2026-12-07T01:26:49|VOICE-en|Kenya's voice clip 84a54823|No sound
+2026-12-07T01:26:50|VOICE-en|Kenya's voice clip ff4143a3|soft
+2026-12-07T01:26:50|VOICE-en|Kenya's voice clip 0fd65870|read aloud
+2026-12-07T01:26:51|VOICE-en|Kenya's voice clip 0d91879c|off
+2026-12-07T01:26:51|VOICE-en|Kenya's voice clip 448cd9b7|Keep the words and Kenya still
+2026-12-07T01:26:52|VOICE-en|Kenya's voice clip e5630791|Ask a question
+2026-12-07T01:26:53|VOICE-en|Kenya's voice clip 09e56fd7|Ask about returning pens or storing needles. Do not type names or IC numbers.
+2026-12-07T01:26:53|VOICE-en|Kenya's voice clip 6ee1af9c|Your question (up to 200 letters)
+2026-12-07T01:26:54|VOICE-en|Kenya's voice clip a700426f|Send question
+2026-12-07T01:26:55|VOICE-en|Kenya's voice clip a035a1bc|Please type a question first.
+2026-12-07T01:26:55|VOICE-en|Kenya's voice clip 4c853184|Please wait…
+2026-12-07T01:26:55|VOICE-en|Kenya's voice clip 4f68b8d9|Answer
+2026-12-07T01:26:56|VOICE-en|Kenya's voice clip 2a4b377e|Urgent
+2026-12-07T01:26:56|VOICE-en|Kenya's voice clip ac148d64|Use voice
+2026-12-07T01:26:57|VOICE-en|Kenya's voice clip 24890a69|Stop voice
+2026-12-07T01:26:58|VOICE-en|Kenya's voice clip db53fed2|Voice needs internet and your browser's speech service.
+2026-12-07T01:26:58|VOICE-en|Kenya's voice clip c845552a|Listening.
+2026-12-07T01:26:59|VOICE-en|Kenya's voice clip 9dad13e0|I didn't understand.
+2026-12-07T01:26:59|VOICE-en|Kenya's voice clip a1f69566|One step at a time, please.
+2026-12-07T01:27|VOICE-en|Kenya's voice clip 491cd65a|Say a number, or next.
+2026-12-07T01:27:01|VOICE-en|Kenya's voice clip 13acc8a7|The microphone is not available. Please tap the buttons.
+2026-12-07T01:27:01|VOICE-en|Kenya's voice clip 1d693f39|Voice is not working. It needs internet. Please tap the buttons.
+2026-12-07T01:27:02|VOICE-en|Kenya's voice clip 36319dc9|Please see the pharmacist.
+2026-12-07T01:27:03|VOICE-en|Kenya's voice clip d3278889|Check the date or choose another reason.
+2026-12-07T01:27:04|VOICE-en|Kenya's voice clip 6220d503|Empty pens cannot be expired. Please choose another reason.
+2026-12-07T01:27:04|VOICE-en|Kenya's voice clip a7e29691|Something is not right. Please check your answers or see the pharmacist.
+2026-12-07T01:27:05|VOICE-bm|Kenya's voice clip 72db06e0|Bahasa
+2026-12-07T01:27:06|VOICE-bm|Kenya's voice clip 650dd1ae|Pulangkan pen anda
+2026-12-07T01:27:07|VOICE-bm|Kenya's voice clip a4095f89|Saya akan tanya satu soalan pada satu masa. Anda tidak perlu nama atau nombor kad pengenalan.
+2026-12-07T01:27:07|VOICE-bm|Kenya's voice clip 93db289e|Pulangkan pen
+2026-12-07T01:27:08|VOICE-bm|Kenya's voice clip 47e2b0da|Log masuk kakitangan
+2026-12-07T01:27:08|VOICE-bm|Kenya's voice clip 36052f2e|Apa yang anda ingin pulangkan?
+2026-12-07T01:27:09|VOICE-bm|Kenya's voice clip cbe6411e|Pen, dengan atau tanpa jarum
+2026-12-07T01:27:09|VOICE-bm|Kenya's voice clip 3938b392|Saya hanya ada jarum
+2026-12-07T01:27:10|VOICE-bm|Kenya's voice clip 7610fc6c|Adakah jarum dipasang pada pen?
+2026-12-07T01:27:10|VOICE-bm|Kenya's voice clip b8a2d808|Ya
+2026-12-07T01:27:11|VOICE-bm|Kenya's voice clip cfd9b47b|Tidak
+2026-12-07T01:27:11|VOICE-bm|Kenya's voice clip 41ef8758|Tidak pasti
+2026-12-07T01:27:12|VOICE-bm|Kenya's voice clip b675f7f2|Berapa banyak pen yang sama?
+2026-12-07T01:27:13|VOICE-bm|Kenya's voice clip 88ddf9a7|Kira pen yang serupa antara satu sama lain sahaja.
+2026-12-07T01:27:13|VOICE-bm|Kenya's voice clip d88d0c9e|Ketik nombor untuk menaipnya.
+2026-12-07T01:27:14|VOICE-bm|Kenya's voice clip a420fd57|Seterusnya
+2026-12-07T01:27:14|VOICE-bm|Kenya's voice clip a518932c|Tambah pen
+2026-12-07T01:27:15|VOICE-bm|Kenya's voice clip fdb02f09|Kurangkan pen
+2026-12-07T01:27:15|VOICE-bm|Kenya's voice clip 9bed89d4|Tambah jarum
+2026-12-07T01:27:16|VOICE-bm|Kenya's voice clip 87158af9|Kurangkan jarum
+2026-12-07T01:27:16|VOICE-bm|Kenya's voice clip c1dc50d8|Bagaimana keadaan pen ini?
+2026-12-07T01:27:17|VOICE-bm|Kenya's voice clip ef55b8c5|Kosong
+2026-12-07T01:27:18|VOICE-bm|Kenya's voice clip bb45d118|Separa digunakan
+2026-12-07T01:27:18|VOICE-bm|Kenya's voice clip 8672840f|Belum dibuka
+2026-12-07T01:27:19|VOICE-bm|Kenya's voice clip d6428ee6|Apakah tahun tarikh luput?
+2026-12-07T01:27:19|VOICE-bm|Kenya's voice clip 64c4996e|Cari EXP atau tarikh pada pen atau kotak.
+2026-12-07T01:27:20|VOICE-bm|Kenya's voice clip 52247fe3|Saya tidak dapat membacanya
+2026-12-07T01:27:20|VOICE-bm|Kenya's voice clip d2bf6707|Bulan apa?
+2026-12-07T01:27:21|VOICE-bm|Kenya's voice clip fb53dfad|Mengapa anda memulangkan pen ini?
+2026-12-07T01:27:22|VOICE-bm|Kenya's voice clip 1f779c10|Kesan sampingan
+2026-12-07T01:27:22|VOICE-bm|Kenya's voice clip 115544c9|Dos saya berubah
+2026-12-07T01:27:23|VOICE-bm|Kenya's voice clip eab8dfce|Telah tamat tempoh
+2026-12-07T01:27:23|VOICE-bm|Kenya's voice clip 384abd17|Saya tidak lagi memerlukannya
+2026-12-07T01:27:24|VOICE-bm|Kenya's voice clip 59a0ae0d|Sebab lain
+2026-12-07T01:27:25|VOICE-bm|Kenya's voice clip abb3c71d|Adakah anda mempunyai pen lain yang berbeza?
+2026-12-07T01:27:25|VOICE-bm|Kenya's voice clip e11b5b62|Ya, tambah pen lain
+2026-12-07T01:27:26|VOICE-bm|Kenya's voice clip 9a35ceb9|Tidak, itu sahaja
+2026-12-07T01:27:26|VOICE-bm|Kenya's voice clip 69759ef8|Berapa banyak jarum longgar yang anda ada?
+2026-12-07T01:27:27|VOICE-bm|Kenya's voice clip 974e54b4|Berapa banyak jarum yang anda ada?
+2026-12-07T01:27:28|VOICE-bm|Kenya's voice clip 6d62c358|Anggaran pun boleh. Simpan jarum dalam bekas keras yang bertutup dan beritahu ahli farmasi.
+2026-12-07T01:27:29|VOICE-bm|Kenya's voice clip d297e88f|Semak jawapan anda
+2026-12-07T01:27:29|VOICE-bm|Kenya's voice clip 671d30a0|Jarum dipasang
+2026-12-07T01:27:30|VOICE-bm|Kenya's voice clip 79cc3695|Keadaan
+2026-12-07T01:27:30|VOICE-bm|Kenya's voice clip 631e5003|Tarikh luput
+2026-12-07T01:27:30|VOICE-bm|Kenya's voice clip 4d001abb|Sebab
+2026-12-07T01:27:31|VOICE-bm|Kenya's voice clip 9445c7a1|Jarum longgar
+2026-12-07T01:27:32|VOICE-bm|Kenya's voice clip f82c84dd|Jarum
+2026-12-07T01:27:32|VOICE-bm|Kenya's voice clip 9b53e243|Tidak dapat dibaca
+2026-12-07T01:27:33|VOICE-bm|Kenya's voice clip bbfddf64|Tidak diperlukan
+2026-12-07T01:27:33|VOICE-bm|Kenya's voice clip af516064|Ubah
+2026-12-07T01:27:34|VOICE-bm|Kenya's voice clip 240bba48|Hantar
+2026-12-07T01:27:34|VOICE-bm|Kenya's voice clip 10aa85f3|Sedang dihantar…
+2026-12-07T01:27:36|VOICE-bm|Kenya's voice clip 69feaa25|Sila beritahu ahli farmasi tentang kesan sampingan itu. Jangan berhenti atau tukar ubat anda sendiri. Tanya preskriber anda.
+2026-12-07T01:27:37|VOICE-bm|Kenya's voice clip 7d7f5754|Jangan masukkan jarum ke dalam kotak pen. Jika anda membawa jarum, beritahu ahli farmasi.
+2026-12-07T01:27:37|VOICE-bm|Kenya's voice clip 2d87e8d5|Nombor anda
+2026-12-07T01:27:38|VOICE-bm|Kenya's voice clip 5d0df339|Tunjukkan nombor ini kepada ahli farmasi.
+2026-12-07T01:27:38|VOICE-bm|Kenya's voice clip 5743bb20|Selesai
+2026-12-07T01:27:39|VOICE-bm|Kenya's voice clip d40cd5a9|Buang
+2026-12-07T01:27:39|VOICE-bm|Kenya's voice clip a9c70579|Buang pen ini?
+2026-12-07T01:27:40|VOICE-bm|Kenya's voice clip aa9ba997|Set pen ini akan dikeluarkan daripada pemulangan anda.
+2026-12-07T01:27:41|VOICE-bm|Kenya's voice clip 58372a53|Ya, buang
+2026-12-07T01:27:41|VOICE-bm|Kenya's voice clip c31b2d4d|Tidak, simpan
+2026-12-07T01:27:42|VOICE-bm|Kenya's voice clip 1f867273|Kembali
+2026-12-07T01:27:42|VOICE-bm|Kenya's voice clip 21abadc8|Mula semula
+2026-12-07T01:27:42|VOICE-bm|Kenya's voice clip f842dbd5|Mula semula?
+2026-12-07T01:27:43|VOICE-bm|Kenya's voice clip c3971ca3|Jawapan anda akan dipadam.
+2026-12-07T01:27:44|VOICE-bm|Kenya's voice clip 80678452|Ya, mula semula
+2026-12-07T01:27:44|VOICE-bm|Kenya's voice clip 4c73743c|Tidak, kembali
+2026-12-07T01:27:45|VOICE-bm|Kenya's voice clip 7e52eee3|Adakah anda masih di situ?
+2026-12-07T01:27:46|VOICE-bm|Kenya's voice clip 4fbf27de|Untuk privasi, skrin ini akan dikosongkan tidak lama lagi.
+2026-12-07T01:27:46|VOICE-bm|Kenya's voice clip e8d6ee03|Saya perlukan masa lagi
+2026-12-07T01:27:47|VOICE-bm|Kenya's voice clip 10c68446|Mula-mula, tanggalkan jarum
+2026-12-07T01:27:48|VOICE-bm|Kenya's voice clip 990e7bba|Pusing dan tanggalkan jarum di rumah, kemudian masukkan ke dalam bekas benda tajam anda. Bawa pen tanpa jarum.
+2026-12-07T01:27:49|VOICE-bm|Kenya's voice clip 497a3256|Jarum masih ada? Tidak mengapa. Biarkan penutup dipasang dan tunjukkan pen kepada ahli farmasi.
+2026-12-07T01:27:50|VOICE-bm|Kenya's voice clip 6baacb52|Terbaik tanpa jarum. Jika masih ada, pilih Ya.
+2026-12-07T01:27:51|VOICE-bm|Kenya's voice clip b7d238ca|Sesetengah pen masih ada jarum. Biarkan penutup dipasang. Jangan masukkan ke dalam kotak pemulangan. Tunjukkan kepada ahli farmasi.
+2026-12-07T01:27:51|VOICE-bm|Kenya's voice clip 39509dd6|Tiket PenReturn
+2026-12-07T01:27:52|VOICE-bm|Kenya's voice clip 8c26ec3e|Tiada nama atau nombor kad pengenalan disimpan bersama tiket ini.
+2026-12-07T01:27:53|VOICE-bm|Kenya's voice clip 86baa350|Sudahkah ahli farmasi melihat nombor anda? Untuk privasi, skrin ini akan dikosongkan tidak lama lagi.
+2026-12-07T01:27:54|VOICE-bm|Kenya's voice clip b02f1964|Kosongkan skrin sekarang
+2026-12-07T01:27:54|VOICE-bm|Kenya's voice clip e925fc23|Pen anda
+2026-12-07T01:27:55|VOICE-bm|Kenya's voice clip bf146de5|Semak
+2026-12-07T01:27:56|VOICE-bm|Kenya's voice clip 277c5b8d|Bunyi
+2026-12-07T01:27:56|VOICE-bm|Kenya's voice clip bad86dad|Bunyi dan perkataan
+2026-12-07T01:27:57|VOICE-bm|Kenya's voice clip b2462242|Bunyi lembut
+2026-12-07T01:27:57|VOICE-bm|Kenya's voice clip 8652d569|Bacakan soalan dengan kuat
+2026-12-07T01:27:58|VOICE-bm|Kenya's voice clip 5a900a78|Tiada bunyi
+2026-12-07T01:27:58|VOICE-bm|Kenya's voice clip 070c658f|lembut
+2026-12-07T01:27:59|VOICE-bm|Kenya's voice clip 75e8690c|baca kuat
+2026-12-07T01:27:59|VOICE-bm|Kenya's voice clip 7fe2cdce|tutup
+2026-12-07T01:28|VOICE-bm|Kenya's voice clip 042d49d9|Jangan gerakkan perkataan dan Kenya
+2026-12-07T01:28|VOICE-bm|Kenya's voice clip aed01e4d|Tanya soalan
+2026-12-07T01:28:01|VOICE-bm|Kenya's voice clip 6e662590|Tanya tentang memulangkan pen atau menyimpan jarum. Jangan taip nama atau nombor kad pengenalan.
+2026-12-07T01:28:02|VOICE-bm|Kenya's voice clip 0042b2ef|Soalan anda (sehingga 200 huruf)
+2026-12-07T01:28:03|VOICE-bm|Kenya's voice clip cca18224|Hantar soalan
+2026-12-07T01:28:03|VOICE-bm|Kenya's voice clip e6581514|Sila taip soalan dahulu.
+2026-12-07T01:28:04|VOICE-bm|Kenya's voice clip 671111cf|Sila tunggu…
+2026-12-07T01:28:04|VOICE-bm|Kenya's voice clip 9f49c0f6|Jawapan
+2026-12-07T01:28:05|VOICE-bm|Kenya's voice clip 44c37b17|Segera
+2026-12-07T01:28:05|VOICE-bm|Kenya's voice clip 23265ccd|Guna suara
+2026-12-07T01:28:06|VOICE-bm|Kenya's voice clip 5b4a26d8|Henti suara
+2026-12-07T01:28:07|VOICE-bm|Kenya's voice clip 5ac15d49|Suara memerlukan internet dan perkhidmatan pertuturan pelayar anda.
+2026-12-07T01:28:07|VOICE-bm|Kenya's voice clip dd7f0c45|Sedang mendengar.
+2026-12-07T01:28:08|VOICE-bm|Kenya's voice clip 70b196be|Saya tidak faham.
+2026-12-07T01:28:08|VOICE-bm|Kenya's voice clip 21dd76de|Satu langkah pada satu masa.
+2026-12-07T01:28:09|VOICE-bm|Kenya's voice clip a0e30438|Sebut nombor, atau seterusnya.
+2026-12-07T01:28:10|VOICE-bm|Kenya's voice clip 9ce04ab8|Mikrofon tidak tersedia. Sila tekan butang.
+2026-12-07T01:28:11|VOICE-bm|Kenya's voice clip 6b1ea38d|Suara tidak berfungsi. Internet diperlukan. Sila tekan butang.
+2026-12-07T01:28:12|VOICE-bm|Kenya's voice clip 53fb71f2|Sila berjumpa ahli farmasi.
+2026-12-07T01:28:12|VOICE-bm|Kenya's voice clip 65b8a17e|Semak tarikh atau pilih sebab lain.
+2026-12-07T01:28:13|VOICE-bm|Kenya's voice clip 7df1dda2|Pen kosong tidak boleh dipilih sebagai tamat tempoh. Sila pilih sebab lain.
+2026-12-07T01:28:14|VOICE-bm|Kenya's voice clip a25bcc83|Ada yang tidak kena. Sila semak jawapan anda atau berjumpa ahli farmasi.
+2026-12-07T01:28:15|VOICE-zh|Kenya's voice clip 09278499|语言
+2026-12-07T01:28:15|VOICE-zh|Kenya's voice clip c5aa3266|归还您的注射笔
+2026-12-07T01:28:16|VOICE-zh|Kenya's voice clip ca17a490|我会一次只问一个问题。您不需要提供姓名或身份证号码。
+2026-12-07T01:28:17|VOICE-zh|Kenya's voice clip 1403ddaa|归还注射笔
+2026-12-07T01:28:17|VOICE-zh|Kenya's voice clip e9fe02df|员工登录
+2026-12-07T01:28:18|VOICE-zh|Kenya's voice clip cb8cff2e|您要归还什么？
+2026-12-07T01:28:18|VOICE-zh|Kenya's voice clip 878ecc62|注射笔（带或不带针头）
+2026-12-07T01:28:19|VOICE-zh|Kenya's voice clip d34dc936|我只有针头
+2026-12-07T01:28:20|VOICE-zh|Kenya's voice clip ac507622|笔上装有针头吗？
+2026-12-07T01:28:20|VOICE-zh|Kenya's voice clip 46a7dc09|是
+2026-12-07T01:28:20|VOICE-zh|Kenya's voice clip 4dc43d0e|否
+2026-12-07T01:28:21|VOICE-zh|Kenya's voice clip a73981f7|不确定
+2026-12-07T01:28:21|VOICE-zh|Kenya's voice clip 5194b57f|这样的笔有几支？
+2026-12-07T01:28:22|VOICE-zh|Kenya's voice clip 559a8477|请只数彼此相同的笔。
+2026-12-07T01:28:23|VOICE-zh|Kenya's voice clip 35d98f42|点击数字即可直接输入。
+2026-12-07T01:28:23|VOICE-zh|Kenya's voice clip 48e032fe|下一步
+2026-12-07T01:28:24|VOICE-zh|Kenya's voice clip 6c937fb2|增加
+2026-12-07T01:28:24|VOICE-zh|Kenya's voice clip 334a57e8|减少
+2026-12-07T01:28:25|VOICE-zh|Kenya's voice clip fd477264|这些笔处于什么状态？
+2026-12-07T01:28:25|VOICE-zh|Kenya's voice clip 7796885e|已用完
+2026-12-07T01:28:26|VOICE-zh|Kenya's voice clip 0a64ffb1|部分使用
+2026-12-07T01:28:26|VOICE-zh|Kenya's voice clip 4d166325|未开封
+2026-12-07T01:28:27|VOICE-zh|Kenya's voice clip 70cce3b0|有效期是哪一年？
+2026-12-07T01:28:28|VOICE-zh|Kenya's voice clip 863813bc|请在笔或盒子上找 EXP 或日期。
+2026-12-07T01:28:28|VOICE-zh|Kenya's voice clip 918cfb5a|我看不清
+2026-12-07T01:28:29|VOICE-zh|Kenya's voice clip 120d295d|哪个月？
+2026-12-07T01:28:29|VOICE-zh|Kenya's voice clip 4a447c5a|您为什么要归还这些笔？
+2026-12-07T01:28:30|VOICE-zh|Kenya's voice clip ce847565|副作用
+2026-12-07T01:28:30|VOICE-zh|Kenya's voice clip c8fca26f|我的剂量改变了
+2026-12-07T01:28:31|VOICE-zh|Kenya's voice clip d7c091d8|已过期
+2026-12-07T01:28:31|VOICE-zh|Kenya's voice clip 2b8f750e|我不再需要
+2026-12-07T01:28:32|VOICE-zh|Kenya's voice clip aedb103f|其他原因
+2026-12-07T01:28:32|VOICE-zh|Kenya's voice clip dfdf3c34|您还有其他不同的笔吗？
+2026-12-07T01:28:33|VOICE-zh|Kenya's voice clip 6c511615|是，再添加
+2026-12-07T01:28:33|VOICE-zh|Kenya's voice clip 0cc0f0f4|不，就这些
+2026-12-07T01:28:34|VOICE-zh|Kenya's voice clip 73fd01e0|您有几根单独的针头？
+2026-12-07T01:28:34|VOICE-zh|Kenya's voice clip 5f4b8115|您有几根针头？
+2026-12-07T01:28:36|VOICE-zh|Kenya's voice clip f5567cad|大概数一下即可。请把针头放在有盖的硬容器里，并告诉药剂师。
+2026-12-07T01:28:36|VOICE-zh|Kenya's voice clip 41ae9446|请核对您的答案
+2026-12-07T01:28:37|VOICE-zh|Kenya's voice clip b9ba080a|装有针头
+2026-12-07T01:28:37|VOICE-zh|Kenya's voice clip be6d368d|状态
+2026-12-07T01:28:38|VOICE-zh|Kenya's voice clip 1c51af6e|有效期
+2026-12-07T01:28:38|VOICE-zh|Kenya's voice clip 5fc7db5b|原因
+2026-12-07T01:28:39|VOICE-zh|Kenya's voice clip a8ce862f|单独的针头
+2026-12-07T01:28:39|VOICE-zh|Kenya's voice clip 04a37f18|针头
+2026-12-07T01:28:40|VOICE-zh|Kenya's voice clip 94d07197|看不清
+2026-12-07T01:28:40|VOICE-zh|Kenya's voice clip 2492e1a8|不需要
+2026-12-07T01:28:41|VOICE-zh|Kenya's voice clip af3eda9d|修改
+2026-12-07T01:28:41|VOICE-zh|Kenya's voice clip 49880c40|提交
+2026-12-07T01:28:42|VOICE-zh|Kenya's voice clip dd418327|正在提交…
+2026-12-07T01:28:43|VOICE-zh|Kenya's voice clip 6c98d24e|请把副作用告诉药剂师。不要自行停药或更改药物。请咨询开药的医生。
+2026-12-07T01:28:44|VOICE-zh|Kenya's voice clip 946caec0|请不要把针头放进注射笔回收箱。如果您带了针头，请告诉药剂师。
+2026-12-07T01:28:44|VOICE-zh|Kenya's voice clip 067fe9c4|您的号码
+2026-12-07T01:28:45|VOICE-zh|Kenya's voice clip 2373c7e5|请把这个号码给药剂师看。
+2026-12-07T01:28:45|VOICE-zh|Kenya's voice clip 09c43620|完成
+2026-12-07T01:28:46|VOICE-zh|Kenya's voice clip d25905f0|删除
+2026-12-07T01:28:46|VOICE-zh|Kenya's voice clip b00b3cc9|删除这些笔？
+2026-12-07T01:28:47|VOICE-zh|Kenya's voice clip 60df8c05|这一组笔将从您的归还中移除。
+2026-12-07T01:28:47|VOICE-zh|Kenya's voice clip 654f512b|是，删除
+2026-12-07T01:28:48|VOICE-zh|Kenya's voice clip 76cbb4e8|否，保留
+2026-12-07T01:28:48|VOICE-zh|Kenya's voice clip a95ee3b2|返回
+2026-12-07T01:28:49|VOICE-zh|Kenya's voice clip c26eed20|重新开始
+2026-12-07T01:28:49|VOICE-zh|Kenya's voice clip 5246b92d|重新开始？
+2026-12-07T01:28:50|VOICE-zh|Kenya's voice clip d02b05ec|您的答案将被清除。
+2026-12-07T01:28:51|VOICE-zh|Kenya's voice clip b07a1f27|是，重新开始
+2026-12-07T01:28:51|VOICE-zh|Kenya's voice clip d84a46f8|否，返回
+2026-12-07T01:28:52|VOICE-zh|Kenya's voice clip 259fe7da|您还在吗？
+2026-12-07T01:28:52|VOICE-zh|Kenya's voice clip d4a8b942|为保护隐私，本屏幕即将清除。
+2026-12-07T01:28:53|VOICE-zh|Kenya's voice clip 150759cc|我需要更多时间
+2026-12-07T01:28:53|VOICE-zh|Kenya's voice clip 13d390a0|请先取下针头
+2026-12-07T01:28:54|VOICE-zh|Kenya's voice clip c680eeae|请在家里拧下针头，放进您的利器盒。只带回不带针头的注射笔。
+2026-12-07T01:28:55|VOICE-zh|Kenya's voice clip 6313008d|针头还在笔上？没关系。请盖好针帽，把笔拿给药剂师看。
+2026-12-07T01:28:56|VOICE-zh|Kenya's voice clip 4406952c|最好不带针头。如果还在笔上，请选“是”。
+2026-12-07T01:28:57|VOICE-zh|Kenya's voice clip f3cd12de|有些笔还装着针头。请盖好针帽，不要放进回收箱，拿给药剂师看。
+2026-12-07T01:28:58|VOICE-zh|Kenya's voice clip 80f8167a|PenReturn 号码单
+2026-12-07T01:28:58|VOICE-zh|Kenya's voice clip 09e7c6dc|此号码单不保存姓名或身份证号码。
+2026-12-07T01:28:59|VOICE-zh|Kenya's voice clip 26a34996|药剂师看到您的号码了吗？为保护隐私，本屏幕即将清除。
+2026-12-07T01:29|VOICE-zh|Kenya's voice clip b3be5943|立即清除屏幕
+2026-12-07T01:29|VOICE-zh|Kenya's voice clip 86d54e68|您的注射笔
+2026-12-07T01:29:01|VOICE-zh|Kenya's voice clip 19db518f|核对
+2026-12-07T01:29:01|VOICE-zh|Kenya's voice clip 3aeee695|声音
+2026-12-07T01:29:02|VOICE-zh|Kenya's voice clip b6029fb9|声音和文字
+2026-12-07T01:29:03|VOICE-zh|Kenya's voice clip e3a2aace|轻柔提示音
+2026-12-07T01:29:03|VOICE-zh|Kenya's voice clip 61b1d318|朗读问题
+2026-12-07T01:29:04|VOICE-zh|Kenya's voice clip 4cbc0ead|无声音
+2026-12-07T01:29:04|VOICE-zh|Kenya's voice clip e0be30a3|轻柔
+2026-12-07T01:29:05|VOICE-zh|Kenya's voice clip 2a1e835e|朗读
+2026-12-07T01:29:05|VOICE-zh|Kenya's voice clip 02bbe7fd|关
+2026-12-07T01:29:06|VOICE-zh|Kenya's voice clip e0059e01|文字和 Kenya 保持不动
+2026-12-07T01:29:06|VOICE-zh|Kenya's voice clip 13f77c3e|提问
+2026-12-07T01:29:07|VOICE-zh|Kenya's voice clip e13653d3|可询问归还注射笔或存放针头的问题。请不要输入姓名或身份证号码。
+2026-12-07T01:29:08|VOICE-zh|Kenya's voice clip d6ad5a24|您的问题（最多 200 个字符）
+2026-12-07T01:29:08|VOICE-zh|Kenya's voice clip f61471d4|发送问题
+2026-12-07T01:29:09|VOICE-zh|Kenya's voice clip e8409911|请先输入问题。
+2026-12-07T01:29:09|VOICE-zh|Kenya's voice clip 55faf2a3|请稍候…
+2026-12-07T01:29:10|VOICE-zh|Kenya's voice clip f15f04f6|回答
+2026-12-07T01:29:10|VOICE-zh|Kenya's voice clip 1d85f8cc|紧急
+2026-12-07T01:29:11|VOICE-zh|Kenya's voice clip 833ed83b|使用语音
+2026-12-07T01:29:11|VOICE-zh|Kenya's voice clip 205e7466|停止语音
+2026-12-07T01:29:12|VOICE-zh|Kenya's voice clip 44744e17|语音功能需要网络和浏览器的语音服务。
+2026-12-07T01:29:13|VOICE-zh|Kenya's voice clip 4e93e375|正在聆听。
+2026-12-07T01:29:13|VOICE-zh|Kenya's voice clip 766e5ac7|我没有听懂。
+2026-12-07T01:29:14|VOICE-zh|Kenya's voice clip 49c94669|请一次只做一步。
+2026-12-07T01:29:15|VOICE-zh|Kenya's voice clip c6dbb21f|请说一个数字，或说“下一步”。
+2026-12-07T01:29:15|VOICE-zh|Kenya's voice clip 3f48b855|无法使用麦克风。请点按按钮。
+2026-12-07T01:29:16|VOICE-zh|Kenya's voice clip f02dac2a|语音无法使用，需要网络。请点按按钮。
+2026-12-07T01:29:17|VOICE-zh|Kenya's voice clip ba03475a|请找药剂师。
+2026-12-07T01:29:17|VOICE-zh|Kenya's voice clip 3ff4f2d5|请检查日期，或选择其他原因。
+2026-12-07T01:29:18|VOICE-zh|Kenya's voice clip 4e7ebafa|已用完的笔不能选“已过期”。请选择其他原因。
+2026-12-07T01:29:19|VOICE-zh|Kenya's voice clip f0d301e8|出了点问题。请检查您的答案，或找药剂师。
+2026-12-07T01:30:22.7835111|CHAT|lang=en, category=returning|FAILED: AI Service is unconfigured: valid API_KEY missing in config.txt. Instructions shown.
+2026-12-07T01:30:23.0542593|CHAT|lang=bm, category=needles-storage|FAILED: AI Service is unconfigured: valid API_KEY missing in config.txt. Instructions shown.
+2026-12-07T01:32:03.2858826|CHAT|lang=en, category=returning|Secure the outer protective cap firmly onto the de-needled pen casing. Place de-needled pen bodies inside a clean, dry plastic bag.
+2026-12-07T01:32:05.1093655|CHAT|lang=bm, category=needles-storage|Pasangkan penutup keselamatan luar pada badan pen dengan kemas. Masukkan badan pen yang bebas jarum ke dalam beg plastik bersih dan kering.
+2026-12-07T01:32:17.5986766|AGENT|lang=en, screen=state|PARTIAL
+2026-12-07T01:32:34.5777988|AGENT|lang=bm, screen=mode|pens
+2026-12-07T01:32:44.7149327|20261207-V-001|Reason=SIDE_EFFECTS, Cond=EMPTY, Exp=UNKNOWN, Pens=1; Reason=SIDE_EFFECTS, Cond=EMPTY, Exp=UNKNOWN, Pens=1; Reason=SIDE_EFFECTS, Cond=EMPTY, Exp=UNKNOWN, Pens=1; Reason=SIDE_EFFECTS, Cond=EMPTY, Exp=UNKNOWN, Pens=1; Needles=0|1. What side effects did you experience after using this injectable pen?;;2. Have you discussed these side effects with your prescriber or doctor?;;3. Did the side effects happen shortly after each injection or at other times?
+2026-12-07T01:32:50.874559|SUMMARY|Monthly summary 2026-11|In 2026-11, branch B101 logged 10 return records covering 30 pens and 43 loose needles, of which 12 pens were judged preventable and 6 pens were expired unused. The valued preventable and review pens totalled RM 129.50, comprising RM 92.50 for 5 preventable pens and RM 37.00 for 2 pens needing review, while 11 clinician-related pens were not priced. To reduce preventable waste, the branch could tighten stock rotation and dispense fewer pens per refill so fewer expire before use.
+2026-12-07T01:32:54.2518299|SUMMARY|Health summary 2026-12|REJECTED: AI reply was over 80 words. Summary not shown.;;The program recorded 5 pens and 11 loose needles across 3 records this month, with 0 incidents and 0 voided records, so operations look stable. Containers have plenty of room, with 18 items in the 150-capacity sharps bin and 9 in the 100-capacity pen body bin, and all data files read cleanly with 0 skipped lines. With 9 visits pending today and 2 AI failures among 340 replies, consider scheduling extra staff time for the waiting visits and re-checking the failed AI replies before showing them.
+2026-12-07T01:33:26.6247887|SUMMARY|Health summary 2026-12|REJECTED: AI reply was over 80 words. Summary not shown.;;In December 2026 the program logged 3 records covering 5 pens and 11 loose needles, with 0 incidents and 0 voided records. All data files were read cleanly, with 0 skipped lines, while 340 AI replies were shown against 3 AI failures. Containers have ample space, with sharps at 18 of 150 and pen bodies at 9 of 100, though 9 visits are pending today, so the administrator should review the waiting list and check whether the 3 AI failures need attention.
+2026-12-07T01:34:07.2286712|SUMMARY|Health summary 2026-12|In month 2026-12 the program recorded 3 returns covering 5 pens and 11 loose needles, with 0 incidents and 0 voided records. The system showed 340 automated replies with 4 failures, and the returns
+2026-12-07T01:34:56.9921077|SUMMARY|Health summary 2026-12|In December 2026 the program logged 3 records covering 5 pens and 11 loose needles, with 0 incidents and 0 voided records. The sharps container holds 18 of 150 and the pen body container 9 of 100, while 341 AI replies were shown with 4 AI failures and 9 visits are pending today. Since 4 AI failures occurred, the administrator should check the AI reply log and reprocess those failed conversations.
+2026-12-07T01:35:03.0992857|SUMMARY|Health summary 2026-12|FAILED: AI reply was cut off before it ended. Summary not shown.
+2026-12-07T01:35:33.4011161|SUMMARY|Health summary 2026-12|In December 2026 the pharmacy program logged 3 records covering 5 pens and 11 loose needles, with 0 incidents and 0 voided records. The AI handled 342 replies with 5 failures, 9 visits are still pending today, and both containers hold loads well below capacity, at 18 of 150 and 9 of 100. The administrator should review the 5 AI failures before the backlog of 9 pending visits grows further.
+2026-12-07T01:35:36.0186033|SUMMARY|Health summary 2026-12|The program recorded 3 returns covering 5 pens and 11 loose needles, with 0 incidents and 0 voided records this month. Data files contain 24 valid return lines and 0 skipped lines, and containers hold 18 sharps of 150 and 9 pen bodies of 100, while AI replied 343 times with 5 failures. Since 9 visits are pending today, the administrator should schedule staff to clear the waiting visits before the day ends.
+2026-12-07T01:35:38.894297|SUMMARY|Health summary 2026-12|The program logged 3 records and 5 returned pens this month, with 0 incidents and 0 voided records. The sharps container holds 18 items of 150 and the pen body container holds 9 of 100, so capacity is ample, and all data files show 0 skipped lines. With 5 AI failures among 344 replies and 9 pending visits today, the administrator should check the failed AI replies and clear the pending visits before day end.
+2026-12-07T01:35:43.8771464|SUMMARY|Monthly summary 2026-11|In November 2026, branch B101 had 10 return records covering 30 pens, with 12 pens flagged PREVENTABLE and 6 flagged EXPIRED_UNUSED; preventable waste was valued at RM 92.50 and review cases at RM 37.00. Loose needles numbered 43, and needle-attached incidents numbered 1. Consider tightening stock rotation and expiry checks at B101 so pens nearing expiry are dispensed first.

@@ -12,7 +12,20 @@ With Java (JDK 11 or newer) installed, open PowerShell in the project folder, pa
 if (!(Test-Path config.txt)) { Copy-Item config.example.txt config.txt }; .\build.bat; .\run.bat --web
 ```
 
-Then open the patient screen at <http://localhost:8080/> or the staff screen at <http://localhost:8080/staff/>. Press Ctrl+C to stop.
+On macOS or Linux, open a terminal in the project folder and run:
+
+```sh
+sh build.sh && sh run.sh --web
+```
+
+Or, on any system, the plain commands (copy `config.example.txt` to `config.txt` first):
+
+```sh
+javac -encoding UTF-8 -d bin src/backend/penreturn/*.java
+java -cp bin penreturn.Main --web
+```
+
+Then open the patient screen at <http://localhost:8080/> or the staff screen at <http://localhost:8080/staff/>. Press Ctrl+C to stop. With the sample data (`DEMO_DATA=true`, the default in `config.example.txt`) the staff login shows one button for each made-up account: pharmacist, manager and administrator.
 
 **Testing without a technical background?** Follow the step-by-step [Quick test](docs/SETUP.md#quick-test-copy-and-paste-no-programming-needed), which also covers installing Java and the demo accounts.
 
@@ -25,7 +38,7 @@ Then open the patient screen at <http://localhost:8080/> or the staff screen at 
 | Manager | Containers, pickups and manifests, search, monthly report, export, consolidation, AI summary | same | same |
 | Administrator | Key figures, AI health summary, staff accounts, AI log, file integrity, configuration | same | same screens |
 
-Staff screens are in English. Patient screens have English, Bahasa Melayu, Chinese and Tamil; only the languages listed in `CHECKED_LANGUAGES` are offered (default `en`).
+Staff screens are in English. Patient screens have English, Bahasa Melayu, Chinese and Tamil; only the languages listed in `CHECKED_LANGUAGES` are offered. `config.example.txt` lists all four so the demo shows them, but the Bahasa Melayu, Chinese and Tamil text are machine drafts that no fluent speaker has checked; for real patients, list only checked languages (the program's own default is `en`).
 
 ## Rules the program applies
 
@@ -63,7 +76,7 @@ The AI never saves, completes, voids or records anything. Shown replies, rejecti
 
 ## Known limits
 
-- The AI features are tested against a fake local server only. They are not verified against the real model, or for how well it handles Bahasa Melayu.
+- The automated tests use a fake local AI server. Each AI feature was also called on the real ILMU model on 7 Dec 2026 ([docs/TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md)), in English and Bahasa Melayu where the feature has both. Those were single tries, not a measured accuracy rate, and no pharmacist has reviewed the replies.
 - Voice input is not verified with a real microphone. Speech recognition is the browser's: it needs internet and may send audio to the browser vendor. PenReturn stores no audio.
 - The safety filters (urgent, medical and off-topic word lists, counselling advice filter, summary checks, number masking) are heuristics. They can miss things and can refuse harmless text.
 - The summary check does not notice a correct figure attached to the wrong branch or category.
@@ -98,6 +111,24 @@ Unreadable lines are skipped; for every file except `ai_log.txt` the program war
 The committed files are made-up records for demonstration: 24 returns for branch B101 (11 in October 2026, one of them voided; 10 in November; 3 in early December), 6 containers (per type one collected, one sealed, one active), 2 pickups, 3 incidents and 10 AI log lines. The AI log replies are canned text, not output of a real model.
 
 `imports/export_B102_2026-11.txt` is a sample export from another branch (7 records, one voided) for the consolidation report for 2026-11.
+
+## Tests
+
+`SystemVerificationTest` runs 39 scenarios (numbered 1 to 40; there is no 8) and ends with a summary line. On 7 Dec 2026 it printed `VERIFICATION SUMMARY: 39 PASSED, 0 FAILED`. Run it with `.\test.bat` on Windows or `java -cp bin penreturn.SystemVerificationTest` anywhere, after building.
+
+| Area | Scenarios |
+|---|---|
+| Return rules: wastage category, attached needle, expiry, reasons | 1, 2, 17 |
+| Containers, capacity, replacement, pickups and manifests | 3, 18, 19, 22 |
+| Text files: bad lines, backups, failed saves, ids, array limits, reload | 4, 12 to 16, 29, 37 |
+| Pending visits, completing, cancelling, voiding, searching | 6, 7, 20, 21 |
+| Reports, export, consolidation, manager impact figures | 23, 24, 39 |
+| Staff accounts, roles, permissions, login lock | 25 to 28 |
+| Web API: patient and staff routes, local-only guard, sessions, demo flag | 10, 11, 30, 31 |
+| AI: missing key and fallback, counselling, chatbot, summaries, voice matching, Kenya's voice clips | 5, 9, 33 to 36, 38, 40 |
+| App lock, start-up choice, console idle logout | 32 |
+
+The AI scenarios use a fake AI server on this computer, so they check PenReturn's own rules (what is sent, what reply is accepted, what is logged, what happens on failure), not the real model's answers.
 
 ## Course constraints
 

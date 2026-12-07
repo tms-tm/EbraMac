@@ -46,11 +46,11 @@ h1:focus { outline: none; }
 .bubble .hint { margin: 10px 0 0; }
 .scene.big { grid-template-columns: minmax(120px, 200px) 1fr; margin-top: 18px; }
 .scene.big h1 { font-size: 46px; }
-@media (prefers-reduced-motion: no-preference) {
-  /* the one orchestrated moment: Kenya pops up from the panel like a pop-up book page */
-  .kenya { animation: pop .42s cubic-bezier(.3, 1.5, .5, 1) both; transform-origin: 50% 100%; }
-  @keyframes pop { from { transform: scaleY(.15) rotate(-6deg); opacity: 0; } to { transform: none; opacity: 1; } }
-}
+/* Kenya lives in a fixed box: while turning, the old and the new cutout share one cell, so nothing else moves.
+   The moves themselves are in app.js (Web Animations, transform and opacity only). */
+.kbox { display: grid; align-self: end; }
+.kbox > .kenya { grid-area: 1 / 1; transform-origin: 50% 100%; backface-visibility: hidden; }
+.k-wing { transform-box: fill-box; transform-origin: 90% 95%; }
 @media (max-width: 560px) {
   .scene, .scene.big { grid-template-columns: 84px 1fr; gap: 0 14px; }
   .bubble { padding: 14px 16px; border-radius: 22px; margin-bottom: 18px; }
