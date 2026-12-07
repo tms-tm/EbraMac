@@ -400,7 +400,7 @@ public class SystemVerificationTest {
             check(httpCall(c, port, "POST", "/api/visits", good, "application/json", "http://localhost:" + port).startsWith("200"), "our own Origin is allowed");
 
             String state = httpCall(c, port, "GET", "/api/state", null, null, null);
-            check(state.startsWith("200") && state.contains("\"languages\":[\"en\"]") && state.contains("\"pendingCount\":4") && state.contains("\"micLanguages\":[\"en\"]"),
+            check(state.startsWith("200") && state.contains("\"languages\":[\"en\"]") && state.contains("\"pendingCount\":4") && state.contains("\"micLanguages\":[\"en\"]") && state.contains("\"motion\":true"),
                     "state shows the checked language, 4 pending and voice for it without a key: " + state);
             String placard = httpCall(c, port, "GET", "/api/placard?lang=en", null, null, null);
             check(placard.startsWith("200") && placard.contains("Return pens to the pharmacist") && placard.contains("\u4e2d\u6587"), "placard text arrives with its Chinese characters: " + placard);
@@ -2064,6 +2064,8 @@ public class SystemVerificationTest {
             check(kpi.contains("\"records\":5,") && kpi.contains("\"aiReplies\":2") && kpi.contains("\"voided\":1") && kpi.contains("\"aiFailures\":1") && kpi.contains("\"pendingVisits\":1"), "KPIs: " + kpi);
             check(api(c, port, "integrity", ad, null).contains("{\"file\":\"returns.txt\",\"valid\":6,\"skipped\":0}"), "integrity");
             check(api(c, port, "nothing", ad, null).startsWith("404"), "unknown route");
+            String demo = api(c, port, "demo", null, null);
+            check(demo.startsWith("200") && demo.matches("(?s).*\"demo\":(true|false).*") && !demo.contains("pin"), "demo flag without login: " + demo);
 
             // local-only guard, JSON-only POST, size cap
             check(httpCall(c, port, "POST", "/api/staff/logout", "{}", "text/plain", null).startsWith("415"), "non-JSON POST");
@@ -2300,6 +2302,11 @@ public class SystemVerificationTest {
                 catch (AIServiceException expected) { }
             }
             check(parser.extractTextFromJson("{\"type\":\"content\",\"content\" :\n \"hi\"}").equals("hi"), "content found");
+            try { check(false, "cut-off reply gave " + parser.extractTextFromJson(
+                    "{\"choices\":[{\"message\":{\"content\":\"In the month the\"},\"finish_reason\": \"length\"}]}")); }
+            catch (AIServiceException expected) { }
+            check(parser.extractTextFromJson("{\"choices\":[{\"message\":{\"content\":\"Done.\"},\"finish_reason\":\"stop\"}]}")
+                    .equals("Done."), "finished reply kept");
 
             // the logged method
             dir33 = java.nio.file.Files.createTempDirectory("penreturn-ai").toFile();
@@ -3268,7 +3275,7 @@ public class SystemVerificationTest {
             String q = sent.get();
             check(q.contains("Records: 1") && q.contains("Pens: 7") && q.contains("Sharps: count 3, capacity 100") && q.contains("Pen body: count 7, capacity 250")
                     && q.contains("returns: valid lines 1, skipped lines 1") && q.contains("users: valid lines 3, skipped lines 0"), "figures sent: " + q);
-            String[] never = {"SECRET", "S101", "M101", "A101", "7391", "4821", "9157", key, "B101", "SC-", "PC-", "RET-", "1200", "Price", "127.0.0.1", "BRANCH"};
+            String[] never = {"SECRET", "S101", "M101", "A101", "7391", "4821", "9157", key, "B101", "SC-", "PC-", "RET-", "1200.5", "Price", "127.0.0.1", "BRANCH"}; // 1200.50: the price; plain 1200 is max_tokens
             for (int i = 0; i < never.length; i++) check(!q.contains(never[i]), "must not be sent: " + never[i] + " in " + q);
             // the figures returned are the ones sent, not a later reading (the log has grown by this call)
             check(r.figures.startsWith("Month: " + month + "\n") && r.figures.contains("ai_log: valid lines 1,")
@@ -3390,6 +3397,70 @@ public class SystemVerificationTest {
         } finally {
             if (srv39 != null) srv39.stop();
             rmTree(dir39);
+        }
+
+        // SCENARIO 40: KENYA'S NATURAL VOICE CLIPS (text table reader, hash shared with app.js, ILMU speech call)
+        System.out.println("\n[TEST SCENARIO 40] Voice clips: the text table, the shared hash, and the speech call...");
+        com.sun.net.httpserver.HttpServer ai40 = null;
+        try {
+            String js = new String(java.nio.file.Files.readAllBytes(new File(VoiceClips.APP_JS).toPath()), "UTF-8");
+            String[][] rows = VoiceClips.readTexts(js);
+            check(rows.length == 123, "rows of four in app.js (months skipped): " + rows.length);
+            check(rows[1][0].equals("Return your pens") && rows[1][3].startsWith("உங்கள்"), "second row is start_title: " + rows[1][0]);
+            String[][] small = VoiceClips.readTexts("const TXT = {\n  a: ['It\\'s', \"say \\\"hi\\\"\", '\\u00e9', 'd'],\n  m: [['x', 'y'], ['z', 'w']],\n  b: ['1', '2', '3'],\n};");
+            check(small.length == 1 && small[0][0].equals("It's") && small[0][1].equals("say \"hi\"") && small[0][2].equals("é"), "escapes, nested and short lists");
+            // the same values app.js computes (checked with node)
+            check(VoiceClips.hash("voice_4|en|Return your pens").equals("19c6112c"), "hash en: " + VoiceClips.hash("voice_4|en|Return your pens"));
+            check(VoiceClips.hash("voice_4|zh|您要归还什么？").equals("cb8cff2e"), "hash zh");
+            check(VoiceClips.hash("").equals("811c9dc5"), "hash empty");
+
+            final java.util.concurrent.atomic.AtomicReference<String> sent = new java.util.concurrent.atomic.AtomicReference<>("");
+            final java.util.concurrent.atomic.AtomicReference<String> path = new java.util.concurrent.atomic.AtomicReference<>("");
+            final java.util.concurrent.atomic.AtomicReference<byte[]> reply = new java.util.concurrent.atomic.AtomicReference<>();
+            final java.util.concurrent.atomic.AtomicInteger status = new java.util.concurrent.atomic.AtomicInteger(200);
+            ai40 = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+            ai40.createContext("/", ex -> {
+                sent.set(new String(ex.getRequestBody().readAllBytes(), "UTF-8"));
+                path.set(ex.getRequestURI().getPath() + " " + ex.getRequestHeaders().getFirst("Authorization"));
+                byte[] out = reply.get();
+                ex.sendResponseHeaders(status.get(), out.length);
+                ex.getResponseBody().write(out);
+                ex.close();
+            });
+            ai40.start();
+            String url = "http://127.0.0.1:" + ai40.getAddress().getPort() + "/v1/chat/completions";
+            AIHelper ai = new AIHelper("sk-fake-40", url, "m");
+            reply.set(new byte[]{'I', 'D', '3', 4, 0, 0, 0});
+            byte[] got = ai.speak("Ambil jarum \"dulu\"", "ms", "voice_4");
+            check(got.length == 7 && path.get().equals("/v1/audio/speech Bearer sk-fake-40"), "speech endpoint: " + path.get());
+            check(sent.get().contains("\"model\":\"ilmu-tts-v2.1\"") && sent.get().contains("\"input\":\"Ambil jarum \\\"dulu\\\"\"")
+                    && sent.get().contains("\"language\":\"ms\"") && sent.get().contains("\"voice\":\"voice_4\"")
+                    && sent.get().contains("\"response_format\":\"mp3\""), "request: " + sent.get());
+            reply.set("<html>busy</html>".getBytes("UTF-8"));
+            boolean refused = false;
+            try { ai.speak("x", "en", "voice_4"); } catch (AIServiceException e) { refused = true; }
+            check(refused, "a reply that is not MP3 is refused");
+            reply.set(new byte[]{(byte) 0xFF, (byte) 0xFB, 0, 0});
+            status.set(429);
+            refused = false;
+            try { ai.speak("x", "en", "voice_4"); } catch (AIServiceException e) { refused = !e.getMessage().contains("sk-fake"); }
+            check(refused, "HTTP 429 throws, without the key in the message");
+            status.set(200);
+            check(ai.speak("x", "en", "voice_4").length == 4, "frame-sync MP3 accepted");
+            refused = false;
+            try { new AIHelper("sk-fake-40", "http://127.0.0.1:1/other", "m").speak("x", "en", "voice_4"); } catch (AIServiceException e) { refused = true; }
+            check(refused, "a non-ILMU address is refused before any call");
+            refused = false;
+            try { new AIHelper("", url, "m").speak("x", "en", "voice_4"); } catch (AIServiceException e) { refused = true; }
+            check(refused, "no key: AIServiceException");
+            System.out.println("  --> [PASS] Voice clips: 123 rows, hashes match app.js, speech call checked, bad replies refused.");
+            passed++;
+        } catch (Throwable t) {
+            System.out.println("  --> [FAIL] Scenario 40 failed: " + t);
+            t.printStackTrace(System.out);
+            failed++;
+        } finally {
+            if (ai40 != null) ai40.stop(0);
         }
 
         System.out.println("\n================================================================================");

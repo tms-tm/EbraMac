@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  * checks a reply must pass before it is shown.
  */
 final class ReportSummary {
-    private static final int MAX_SENTENCES = 3, MAX_WORDS = 80;
+    private static final int MAX_SENTENCES = 3, MAX_WORDS = 80, ASK_WORDS = 60;
 
     final String label; // the AI log's input column
     private final String month; // YYYY-MM
@@ -74,7 +74,8 @@ final class ReportSummary {
                 : "You help a pharmacy manager read a report about returned injectable pens.\n"
                         + "TASK: summarise the FIGURES in English and include one suggestion to reduce preventable waste.\n")
                 + "RULES:\n"
-                + "- At most " + MAX_SENTENCES + " sentences and " + MAX_WORDS + " words. Plain text only: no lists, markdown, links or abbreviations.\n"
+                // asks for fewer words than check() allows: live ILMU replies ran to 82 and 86 words when asked for 80 (7 Dec 2026)
+                + "- At most " + MAX_SENTENCES + " sentences and " + ASK_WORDS + " words. Plain text only: no lists, markdown, links or abbreviations.\n"
                 + "- Use only numbers that appear in FIGURES, written as digits. No percentages, no new calculations, "
                 + "no numbers written as words (not even \"one\").\n"
                 + (health ? "" : "- Name only the branches in FIGURES, exactly as written.\n")

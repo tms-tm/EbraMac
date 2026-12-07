@@ -21,7 +21,7 @@ import java.time.format.DateTimeFormatter;
  *
  *   GET  /               -> files in the src/frontend/patient/ folder
  *   GET  /staff/...      -> files in the src/frontend/staff/ folder
- *   GET  /api/state      -> checked languages, voice languages, number of pending visits
+ *   GET  /api/state      -> checked languages, voice languages, number of pending visits, whether Kenya may move
  *   POST /api/visits     -> a patient's pending visit (JSON), answers {"ok":true,"visitNo":"V-014"}
  *   GET  /api/placard    -> the patient placard text for one language
  *   POST /api/chat       -> one patient question {"language","question"} (en, bm), answered by Chatbot
@@ -39,6 +39,8 @@ public class PatientServer {
     private final FileManager fileManager;
     private final File webRoot;
     private final int port;
+    /** "" on the counter computer; a demo host's domain (PUBLIC_HOST in config.txt) when it is put online. */
+    private final String publicHost;
     private HttpServer server;
     private final Chatbot chatbot;
     private final SpeechMatcher matcher;
@@ -50,6 +52,7 @@ public class PatientServer {
         this.matcher = new SpeechMatcher(app);
         this.fileManager = app.getFileManager();
         this.port = port;
+        this.publicHost = fileManager.getConfig("PUBLIC_HOST", "").trim().toLowerCase();
         File w = new File("src" + File.separator + "frontend" + File.separator + "patient");
         if (!w.isDirectory()) w = new File(".." + File.separator + "src" + File.separator + "frontend" + File.separator + "patient");
         this.webRoot = w.getAbsoluteFile();
@@ -57,7 +60,9 @@ public class PatientServer {
 
     public void start() throws IOException {
         // The patient screen runs on the pharmacy computer itself: reachable from this machine only.
-        server = HttpServer.create(new InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), port), 0);
+        // A public demo host (PUBLIC_HOST) listens on every interface behind the host's HTTPS proxy.
+        server = HttpServer.create(publicHost.isEmpty() ? new InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), port)
+                : new InetSocketAddress(port), 0);
         pool = java.util.concurrent.Executors.newFixedThreadPool(8);
         server.setExecutor(pool);
         server.createContext("/api/state", this::handleState);
@@ -127,8 +132,10 @@ public class PatientServer {
         int p = getPort();
         String host = ex.getRequestHeaders().getFirst("Host");
         String origin = ex.getRequestHeaders().getFirst("Origin");
-        boolean hostOk = host != null && (host.equalsIgnoreCase("localhost:" + p) || host.equals("127.0.0.1:" + p));
-        boolean originOk = origin == null || origin.equalsIgnoreCase("http://localhost:" + p) || origin.equals("http://127.0.0.1:" + p);
+        boolean hostOk = host != null && (host.equalsIgnoreCase("localhost:" + p) || host.equals("127.0.0.1:" + p)
+                || (!publicHost.isEmpty() && host.equalsIgnoreCase(publicHost)));
+        boolean originOk = origin == null || origin.equalsIgnoreCase("http://localhost:" + p) || origin.equals("http://127.0.0.1:" + p)
+                || (!publicHost.isEmpty() && origin.equalsIgnoreCase("https://" + publicHost));
         if (hostOk && originOk) return true;
         sendJson(ex, 403, "{\"ok\":false,\"error\":\"forbidden\",\"message\":\"Not allowed.\"}");
         return false;
@@ -161,7 +168,7 @@ public class PatientServer {
             for (int i = 0; i < checked.length; i++) if (checked[i].equals("en") || checked[i].equals("bm")) both[c++] = checked[i];
             String spoken = jsonList(java.util.Arrays.copyOf(both, c));
             sendJson(ex, 200, "{\"ok\":true,\"languages\":" + jsonList(checked) + ",\"pendingCount\":" + n[0]
-                    + ",\"micLanguages\":" + spoken + ",\"chatLanguages\":" + spoken + "}");
+                    + ",\"micLanguages\":" + spoken + ",\"chatLanguages\":" + spoken + ",\"motion\":" + app.isPatientMotion() + "}");
         } catch (RuntimeException e) {
             sendJson(ex, 500, errorJson("server", "Please see the pharmacist."));
         }
@@ -347,7 +354,8 @@ public class PatientServer {
         String name = f.getName();
         ex.getResponseHeaders().set("Content-Type", contentType(name));
         // js/css revalidate too, otherwise phones keep yesterday's app for a day after an update.
-        boolean shell = name.endsWith(".html") || name.endsWith(".js") || name.endsWith(".css") || name.endsWith(".webmanifest");
+        boolean shell = name.endsWith(".html") || name.endsWith(".js") || name.endsWith(".css") || name.endsWith(".webmanifest")
+                || name.endsWith(".txt"); // the voice clip list changes when the clips are rebuilt
         // vendor/ files (three.js) are pinned by ?v= in the URL and never change: cache them for good.
         boolean vendor = "vendor".equals(f.getParentFile().getName());
         ex.getResponseHeaders().set("Cache-Control", vendor ? "public, max-age=31536000, immutable"
@@ -406,6 +414,8 @@ public class PatientServer {
         if (name.endsWith(".svg")) return "image/svg+xml";
         if (name.endsWith(".webp")) return "image/webp";
         if (name.endsWith(".woff2")) return "font/woff2";
+        if (name.endsWith(".mp3")) return "audio/mpeg";
+        if (name.endsWith(".txt")) return "text/plain; charset=utf-8";
         if (name.endsWith(".mp4")) return "video/mp4";
         if (name.endsWith(".webm")) return "video/webm";
         return "application/octet-stream";

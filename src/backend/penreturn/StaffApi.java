@@ -104,6 +104,8 @@ class StaffApi {
     private Reply dispatch(HttpExchange ex, String route, String[] p, Json body)
             throws ValidationException, SafetyGateException, ContainerFullException, IOException {
         if (route.equals("POST login")) return login(body);
+        // no token needed: the login page shows the demo accounts only when the data is marked as made up
+        if (route.equals("GET demo")) return ok("\"demo\":" + app.isDemoData());
         if (route.equals("POST logout")) {
             // no token needed: the patient start page must be able to end whatever session is left
             synchronized (app) { endSession(); }
